@@ -47,6 +47,20 @@ public class ErrorExposurePolicyTest {
     }
 
     @Test
+    @DisplayName("세션이 맡은 방의 나가기 거절은 409 그대로 노출한다")
+    void matchLeaveUnavailableIsExposed() {
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.CONFLICT, MatchErrorCode.MATCH_LEAVE_UNAVAILABLE.getCode())).isTrue();
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중은 403 그대로 노출한다 — 앱이 로그인 화면에서 안내한다")
+    void accountDeletionInProgressIsExposed() {
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.FORBIDDEN, UserErrorCode.ACCOUNT_DELETION_IN_PROGRESS.getCode())).isTrue();
+    }
+
+    @Test
     @DisplayName("탈퇴 중 일시 장애는 503 그대로 노출한다")
     void accountDeletionUnavailableIsExposed() {
         assertThat(ErrorExposurePolicy.isExposed(
@@ -136,6 +150,15 @@ public class ErrorExposurePolicyTest {
         assertThat(ErrorExposurePolicy.isExposed(
                 HttpStatus.CONFLICT,
                 RoomChatErrorCode.ROOM_CHAT_CLOSED.getCode())).isTrue();
+    }
+
+    @Test
+    @DisplayName("러닝 결과 반영 불가는 노출 목록에 넣지 않는다")
+    void runningResultNotApplicableIsNotExposed() {
+        // Kafka 결과 반영 전용이라 HTTP로 나갈 길이 없다 — 나가더라도 서버 사정이라 500으로 가린다
+        assertThat(ErrorExposurePolicy.isExposed(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                RunningErrorCode.RUNNING_RESULT_NOT_APPLICABLE.getCode())).isFalse();
     }
 
     @Test

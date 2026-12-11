@@ -1,5 +1,9 @@
 package com.runiverse.running_service.integration_test.auth;
 
+import java.util.Set;
+import java.util.HashSet;
+import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.auth.command.login.LoginCommand;
 import com.runiverse.running_service.application.auth.command.login.LoginHandler;
@@ -30,6 +34,8 @@ public class LoginIntegrationTest extends IntegrationTestSupport {
     private SignUpHandler signUpHandler;
     private LoginHandler loginHandler;
     private LogCapture loginLog;
+    // 탈퇴 처리 중(D-125)으로 볼 사용자 — 테스트가 넣는다
+    private final Set<UserId> deletingUsers = new HashSet<>();
 
     @BeforeEach
     void setUp() {
@@ -40,7 +46,8 @@ public class LoginIntegrationTest extends IntegrationTestSupport {
                 tokenProvider,
                 tokenProvider,
                 refreshTokenStore,
-                userDeviceStore
+                userDeviceStore,
+                deletingUsers::contains   // CheckAccountDeletingPort
         );
         loginLog = LogCapture.of(LoginHandler.class);
     }
@@ -185,4 +192,29 @@ public class LoginIntegrationTest extends IntegrationTestSupport {
                 .containsExactly("[인증] 로그인 실패: 비밀번호 불일치 - userId=" + userId);
         assertThat(loginLog.messages(Level.INFO)).noneMatch(message -> message.contains(wrongPassword));
     }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 비밀번호가 맞아도 로그인하지 못하고 토큰을 저장하지 않는다")
+    void loginRejectedWhileAccountDeleting() {
+        // given - 가입 때 자동 로그인 토큰은 탈퇴 접수가 지웠다
+        UUID userId = signUp();
+        refreshTokenStore.delete(new UserId(userId));
+        deletingUsers.add(new UserId(userId));
+        // when & then
+        assertThatThrownBy(() -> loginHandler.handle(new LoginCommand(EMAIL, PASSWORD)))
+                .isInstanceOf(AccountDeletionInProgressException.class);
+        assertThat(refreshTokenStore.loadById(userId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이어도 비밀번호가 틀리면 일반 실패다 — 계정 상태를 드러내지 않는다")
+    void wrongPasswordHidesDeletingState() {
+        // given
+        UUID userId = signUp();
+        deletingUsers.add(new UserId(userId));
+        // when & then
+        assertThatThrownBy(() -> loginHandler.handle(new LoginCommand(EMAIL, "Wrong123!")))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
 }

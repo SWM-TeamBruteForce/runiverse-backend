@@ -1,5 +1,7 @@
 package com.runiverse.running_service.unit_test.match.application;
 
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.SendUserNotificationPort;
 import com.runiverse.running_service.application.match.command.invitesend.SendInvitationCommand;
@@ -105,6 +107,7 @@ class SendInvitationHandlerTest {
         handler = new SendInvitationHandler(
                 lockMatchRoomPort, updateMatchRoomPort, checkFriendPort, loadUserStatusPort,
                 new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES), INVITE_PROPERTIES,
+                new SessionRoomStartPolicy(() -> RunningEngine.SESSION),
                 roomInfoAssembler, sendUserNotificationPort, eventPublisher);
         inviter = newUser();
         friend = newUser();
@@ -372,6 +375,21 @@ class SendInvitationHandlerTest {
 
             // when & then
             assertThatThrownBy(SendInvitationHandlerTest.this::invite).isInstanceOf(InviteeInMatchingException.class);
+            verifyNoInteractions(updateMatchRoomPort, eventPublisher, sendUserNotificationPort);
+        }
+
+        @Test
+        @DisplayName("세션이 맡은 방은 시작 시각이 지났으면 확정(MATCHED)에 머물러도 러닝 중이라고 알린다(D-136)")
+        void rejectsRunningOnSession() {
+            // given
+            givenLocked(recruitingRoom(List.of()));
+            givenFriend(true);
+            given(loadUserStatusPort.loadStatus(friend)).willReturn(Optional.of(new UserStatusRow(999L,
+                    RunningRoomType.MATCH, RunningRoomStatus.MATCHED, LocalDateTime.now().minusMinutes(1),
+                    TARGET_DISTANCE)));
+
+            // when & then
+            assertThatThrownBy(SendInvitationHandlerTest.this::invite).isInstanceOf(InviteeRunningException.class);
             verifyNoInteractions(updateMatchRoomPort, eventPublisher, sendUserNotificationPort);
         }
 

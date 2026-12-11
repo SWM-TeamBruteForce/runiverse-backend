@@ -1,0 +1,9 @@
+steady-3k
+pause-button
+gps-spike
+bad-accuracy
+observation-gap
+stop-light
+goal-overshoot
+no-altitude
+too-short

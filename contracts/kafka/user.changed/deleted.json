@@ -1,0 +1,13 @@
+{
+  "topic": "user.changed",
+  "key": "01a0f2d4-6180-7000-8000-446655440015",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36a2" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "USER_CHANGED",
+    "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+    "deleted": true,
+    "profile": null,
+    "changed_at": "2026-12-05T18:52:03+09:00"
+  }
+}

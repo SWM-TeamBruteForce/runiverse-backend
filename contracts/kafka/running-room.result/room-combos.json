@@ -1,0 +1,32 @@
+{
+  "topic": "running-room.result",
+  "key": "125",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36a5" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "ROOM_COMBOS",
+    "running_room_id": 125,
+    "combos": [
+      {
+        "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+        "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+        "segment_number": 1,
+        "combo_count": 3,
+        "first_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        "second_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        "start_at": "2026-12-01T21:05:00+09:00",
+        "end_at": "2026-12-01T21:11:00+09:00"
+      },
+      {
+        "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+        "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+        "segment_number": 2,
+        "combo_count": 2,
+        "first_route_polyline": null,
+        "second_route_polyline": null,
+        "start_at": "2026-12-01T21:20:00+09:00",
+        "end_at": "2026-12-01T21:24:00+09:00"
+      }
+    ]
+  }
+}

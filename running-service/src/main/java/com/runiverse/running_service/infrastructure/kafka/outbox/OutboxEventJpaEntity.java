@@ -23,10 +23,14 @@ import java.util.UUID;
 @Getter
 @Entity
 @Table(name = "outbox_events")
-@Check(name = "ck_outbox_event_aggregate_type", constraints = "aggregate_type in ('RECORD_CARD')")
-// 엔티티는 모든 환경에서 같은 코드라 세 환경을 허용한다 — 운영 DDL은 prod만으로 좁힌다
+// 대상 종류 — 기록 카드(음악 요청), 러닝방(방 확정 14-1), 사용자(사용자 변경 14-2 · 탈퇴 정리 요청 14-5)
+@Check(name = "ck_outbox_event_aggregate_type",
+        constraints = "aggregate_type in ('RECORD_CARD', 'RUNNING_ROOM', 'USER')")
+// 엔티티는 모든 환경에서 같은 코드라 세 환경을 허용한다 — 운영 DDL은 prod만으로 좁힌다.
+// 새 토픽을 더하면 test · prod 손 DDL도 배포 전에 넓힌다 — 빠지면 업무 트랜잭션이 롤백돼 500이다
 @Check(name = "ck_outbox_event_topic",
-        constraints = "topic ~ '^(dev|test|prod)\\.record-card\\.music\\.requested$'")
+        constraints = "topic ~ '^(dev|test|prod)\\.(record-card\\.music\\.requested|running-room\\.confirmed"
+                + "|user\\.changed|account-cleanup\\.requested)$'")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class OutboxEventJpaEntity extends BaseCreatedAtEntity {
 
@@ -53,7 +57,9 @@ public class OutboxEventJpaEntity extends BaseCreatedAtEntity {
     private Map<String, Object> payload;
 
     public enum AggregateType {
-        RECORD_CARD
+        RECORD_CARD,
+        RUNNING_ROOM,
+        USER
     }
 
     private OutboxEventJpaEntity(UUID outboxEventId, AggregateType aggregateType, String aggregateId, String topic,

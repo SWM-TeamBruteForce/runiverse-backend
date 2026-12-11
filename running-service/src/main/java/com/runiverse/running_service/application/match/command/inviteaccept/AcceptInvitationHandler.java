@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.match.command.inviteaccept;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.match.common.InviteStartPolicy;
 import com.runiverse.running_service.application.match.exception.InvitationNotFoundException;
@@ -49,6 +51,7 @@ public class AcceptInvitationHandler implements AcceptInvitationUsecase {
     private final RoomInfoAssembler roomInfoAssembler;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
     private final ApplicationEventPublisher eventPublisher;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public AcceptInvitationResult handle(AcceptInvitationCommand command) {
@@ -72,6 +75,10 @@ public class AcceptInvitationHandler implements AcceptInvitationUsecase {
         // 자리가 없으면 초대는 PENDING 그대로다 — 누가 나가면 다시 수락할 수 있다
         if (room.getPlayerCount().isFull()) {
             throw new RunningRoomFullException();
+        }
+        // 탈퇴 처리 중이면 자리를 잡지 않는다(D-125) — 계정이 곧 지워진다. 다른 기기의 access 토큰은 아직 살아 있다
+        if (checkAccountDeletingPort.isDeleting(inviteeId)) {
+            throw new AccountDeletionInProgressException();
         }
         // 5. 활성 신청은 매칭과 합쳐 하나다 — 초대받은 사이 매칭을 시작했으면 막힌다.
         //    쿨다운은 보지 않는다 — 매칭 신청만 막는다

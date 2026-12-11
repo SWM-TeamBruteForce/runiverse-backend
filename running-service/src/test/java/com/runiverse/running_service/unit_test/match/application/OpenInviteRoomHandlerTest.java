@@ -1,5 +1,7 @@
 package com.runiverse.running_service.unit_test.match.application;
 
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.common.port.out.ScheduleJobPort;
@@ -89,6 +91,8 @@ class OpenInviteRoomHandlerTest {
 
     @Mock
     private RoomChatPresenceWriter roomChatPresenceWriter;
+    @Mock
+    private CheckAccountDeletingPort checkAccountDeletingPort;
 
     // 실제 정책을 감싼 spy — 값 검증(validate)과 마감 계산은 실제로 타고, 시각 범위(isSelectable)만 필요할 때 고정한다.
     // 핸들러가 지금 시각을 직접 읽어 23:49 이후에 돌면 고를 시각이 없기 때문이다. 경계 자체는 InviteStartPolicyTest가 본다
@@ -103,7 +107,8 @@ class OpenInviteRoomHandlerTest {
                 inviteStartPolicy,
                 existsActiveApplicationPort, loadUserAvgPacePort,
                 createMatchApplicationPort, createMatchRoomPort,
-                scheduleJobPort, MATCH_PROPERTIES, roomChatPresenceWriter);
+                scheduleJobPort, MATCH_PROPERTIES, roomChatPresenceWriter,
+                checkAccountDeletingPort);
         userId = UuidCreator.getTimeOrderedEpoch();
     }
 
@@ -280,6 +285,21 @@ class OpenInviteRoomHandlerTest {
 
         verifyNoInteractions(existsActiveApplicationPort, loadUserAvgPacePort,
                 createMatchApplicationPort, createMatchRoomPort, scheduleJobPort);
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 초대 방을 열지 못한다")
+    void rejectsWhileAccountDeleting() {
+        // given
+        givenSelectable();
+        given(checkAccountDeletingPort.isDeleting(new UserId(userId))).willReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> handler.handle(commandAt(userId, START)))
+                .isInstanceOf(AccountDeletionInProgressException.class);
+
+        verifyNoInteractions(existsActiveApplicationPort, createMatchApplicationPort, createMatchRoomPort,
+                scheduleJobPort);
     }
 
     @Test

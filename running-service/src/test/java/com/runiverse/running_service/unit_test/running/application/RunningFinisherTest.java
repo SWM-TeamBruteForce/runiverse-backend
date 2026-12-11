@@ -1,6 +1,7 @@
 package com.runiverse.running_service.unit_test.running.application;
 
 import com.runiverse.running_service.application.running.port.out.RecordRunningMetricPort;
+import com.runiverse.running_service.application.running.port.out.FinishLeasePort;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import com.runiverse.running_service.application.common.port.out.UpdateUserAvgPacePort;
@@ -9,7 +10,11 @@ import com.runiverse.running_service.application.running.common.GoalCheck;
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
+import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
+import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
+import com.runiverse.running_service.application.running.exception.RunningTrackUnavailableException;
 import com.runiverse.running_service.application.running.exception.RunningNotStartableException;
 import com.runiverse.running_service.application.running.exception.RunningRoomNotFoundException;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRecordPort;
@@ -86,6 +91,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -100,6 +106,7 @@ public class RunningFinisherTest {
     private static final int TARGET = 5_000;
     private static final BigDecimal WEIGHT = new BigDecimal("70.0");
     private static final int CADENCE = 168;
+    private static final String LEASE_TOKEN = "lease-token";
     private static final String GPS_TRACK_KEY = "gps-tracks/user/125/2026-08-27.json";
     // 외부 날씨 API가 붙기 전이라 어댑터는 기본값만 돌려준다(DefaultWeatherAdapter)
     private static final Weather WEATHER = new Weather(0, new BigDecimal("15.0"));
@@ -178,6 +185,10 @@ public class RunningFinisherTest {
     @Mock
     private RecordRunningMetricPort recordRunningMetricPort;
 
+    // 임대 자체는 FinishLeaseRedisAdapterTest가 본다 — 여기서는 기본으로 잡히게 두고, 겹침은 따로 본다
+    @Mock
+    private FinishLeasePort finishLeasePort;
+
     @Captor
     private ArgumentCaptor<RunningRecord> recordCaptor;
 
@@ -189,17 +200,38 @@ public class RunningFinisherTest {
     // 설정값은 검증 대상이라 mock이 아니라 실제 값을 넣는다 — 0.8 경계가 이 테스트의 주제다
     @BeforeEach
     void setUp() {
-        finisher = new RunningFinisher(lockRunningRoomPort, lockRunningPlayerPort,
-                loadRunningTrackPort, loadUserWeightPort, loadWeatherPort, saveGpsTrackPort,
-                createRunningRecordPort, updateRunningPlayerPort, deleteRunningTrackPort,
-                existsRunningPlayerPort, updateRunningRoomPort, startMatchCooldownPort,
-                existsRunningRecordPort, loadRecentRunningPacesPort, updateUserAvgPacePort,
-                liveRunningStatusChanger, runningComboArchiver, markRunningComboFinishedPort,
-                eventPublisher, PROPERTIES, DEFAULT_PROPERTIES, recordRunningMetricPort);
+        finisher = new RunningFinisher(
+                finishLeasePort, // FinishLeasePort
+                new RunningFinishSteps(
+                        lockRunningRoomPort, // LockRunningRoomPort
+                        lockRunningPlayerPort, // LockRunningPlayerPort
+                        loadRunningTrackPort, // LoadRunningTrackPort
+                        loadUserWeightPort, // LoadUserWeightPort
+                        createRunningRecordPort, // CreateRunningRecordPort
+                        updateRunningPlayerPort, // UpdateRunningPlayerPort
+                        deleteRunningTrackPort, // DeleteRunningTrackPort
+                        existsRunningPlayerPort, // ExistsRunningPlayerPort
+                        updateRunningRoomPort, // UpdateRunningRoomPort
+                        startMatchCooldownPort, // StartMatchCooldownPort
+                        existsRunningRecordPort, // ExistsRunningRecordPort
+                        // 평균 페이스는 실제 규칙으로 돌려 끝내기가 그대로인지 본다
+                        new RunningAvgPaceRecalculator(loadRecentRunningPacesPort, updateUserAvgPacePort),
+                        liveRunningStatusChanger, // LiveRunningStatusChanger
+                        runningComboArchiver, // RunningComboArchiver
+                        markRunningComboFinishedPort, // MarkRunningComboFinishedPort
+                        eventPublisher, // ApplicationEventPublisher
+                        PROPERTIES, // RunningFinishProperties
+                        DEFAULT_PROPERTIES, // TrackFilterProperties
+                        recordRunningMetricPort), // RecordRunningMetricPort
+                saveGpsTrackPort, // SaveGpsTrackPort
+                loadWeatherPort, // LoadWeatherPort
+                PROPERTIES, // RunningFinishProperties
+                recordRunningMetricPort);
         // 이 클래스의 트랙은 대부분 유효 러닝을 통과해 기록이 남는다 —
         // 기록 없이 닫히는 경우만 개별 테스트가 뒤집는다
         lenient().when(existsRunningRecordPort.existsInRoom(new RunningRoomId(ROOM_ID)))
                 .thenReturn(true);
+        lenient().when(finishLeasePort.tryAcquire(anyLong(), any())).thenReturn(Optional.of(LEASE_TOKEN));
     }
 
     // 종료 시각이 찍힌 참가자 = 이미 확정이 끝난 참가자다(deleted_at이 곧 종료 표시)
@@ -1105,7 +1137,7 @@ public class RunningFinisherTest {
                     .willReturn(true);
             willThrow(new IllegalStateException("redis down"))
                     .given(markRunningComboFinishedPort).markFinished(ROOM_ID, new UserId(USER_ID));
-            LogCapture log = LogCapture.of(RunningFinisher.class);
+            LogCapture log = LogCapture.of(RunningFinishSteps.class);
 
             try {
                 // when -> 콤보는 곁가지다. 종료는 이미 확정됐다
@@ -1348,7 +1380,7 @@ public class RunningFinisherTest {
             givenPlayer(player(RunningPlayerStatus.RUNNING, null));
             givenRoom(room(RunningRoomType.MATCH, TARGET));
             givenTrack(new RunningTrack("[]", List.of()));
-            LogCapture log = LogCapture.of(RunningFinisher.class);
+            LogCapture log = LogCapture.of(RunningFinishSteps.class);
 
             try {
                 // when
@@ -1385,7 +1417,7 @@ public class RunningFinisherTest {
             given(loadUserWeightPort.loadWeightKg(new UserId(USER_ID))).willReturn(Optional.of(WEIGHT));
             given(loadRunningTrackPort.load(ROOM_ID, new UserId(USER_ID)))
                     .willReturn(new RunningTrack("raw", points));
-            LogCapture log = LogCapture.of(RunningFinisher.class);
+            LogCapture log = LogCapture.of(RunningFinishSteps.class);
 
             try {
                 // when
@@ -1413,6 +1445,206 @@ public class RunningFinisherTest {
 
             // then -> 늦은 배치가 올 때마다 세면 확정 수가 부풀려진다
             verifyNoInteractions(recordRunningMetricPort);
+        }
+    }
+
+    @Nested
+    @DisplayName("끝내기 임대·단계 분리 테스트 (D-82)")
+    class LeaseTest {
+
+        private static final UserId USER = new UserId(USER_ID);
+
+        private void givenLeaseHeld() {
+            given(finishLeasePort.tryAcquire(ROOM_ID, USER)).willReturn(Optional.empty());
+        }
+
+        @Test
+        @DisplayName("임대가 있으면 사용자 종료는 잠그지 않고 처리 중 예외로 돌려보낸다")
+        void rejectsUserFinishWhileHeld() {
+            // given -> 다시 붙기 전 소켓이 같은 러닝을 끝내는 중이다
+            givenLeaseHeld();
+
+            // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 앱이 '다시 길게 눌러주세요'로 안내한다(사용자가 다시 누른다)
+            assertThatThrownBy(() -> finisher.finish(ROOM_ID, USER_ID, false))
+                    .isInstanceOf(RunningFinishInProgressException.class);
+            // 기다리지도 잠그지도 않는다 — 앞 요청이 쥔 임대를 잠금을 쥔 채 기다리면 교착이다
+            verifyNoInteractions(lockRunningPlayerPort, lockRunningRoomPort, loadRunningTrackPort);
+            verify(recordRunningMetricPort).finishInProgress(false);
+            verify(finishLeasePort, never()).release(anyLong(), any(), any());
+        }
+
+        @Test
+        @DisplayName("임대를 잡다 Redis가 끊기면 트랙 저장소 장애로 돌려보내고, 잠그지도 놓지도 않는다")
+        void propagatesTrackUnavailableWhenLeaseStoreFails() {
+            // given - 끝내기의 첫 Redis 호출이 실패한다. 어댑터가 트랙 읽기와 같은 예외로 바꿔 던진다
+            given(finishLeasePort.tryAcquire(ROOM_ID, USER)).willThrow(new RunningTrackUnavailableException());
+
+            // when & then - RUNNING_TRACK_UNAVAILABLE로 나가 앱이 저장소 문제로 안내하고 사용자가 다시 누른다(탈퇴는 503)
+            assertThatThrownBy(() -> finisher.finish(ROOM_ID, USER_ID, true))
+                    .isInstanceOf(RunningTrackUnavailableException.class);
+            verifyNoInteractions(lockRunningPlayerPort, saveGpsTrackPort, loadWeatherPort);
+            // 잡은 토큰이 없으니 놓을 것도 없다
+            verify(finishLeasePort, never()).release(anyLong(), any(), any());
+        }
+
+        @Test
+        @DisplayName("임대가 있으면 자동 종료는 알리지 않고 끝내지 않은 것으로 답한다")
+        void skipsAutoFinishWhileHeld() {
+            // given
+            givenLeaseHeld();
+
+            // when -> 이 경로에 ERROR를 보내면 클라가 로컬 트랙 전체를 다시 보낸다
+            GoalCheck result = finisher.finishOnGoal(ROOM_ID, USER_ID);
+
+            // then -> 다음 배치가 다시 판정한다
+            assertThat(result.finished()).isFalse();
+            verifyNoInteractions(lockRunningPlayerPort, saveGpsTrackPort, loadWeatherPort);
+            verify(recordRunningMetricPort).finishInProgress(true);
+        }
+
+        @Test
+        @DisplayName("확정을 저장한 뒤에 자기 토큰으로 임대를 놓는다")
+        void releasesOwnLeaseAfterConfirm() {
+            // given
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then -> 확정 전에 놓으면 그 사이 들어온 종료가 봉인을 다시 한다
+            InOrder inOrder = inOrder(finishLeasePort, saveGpsTrackPort, createRunningRecordPort,
+                    updateRunningPlayerPort);
+            inOrder.verify(finishLeasePort).tryAcquire(ROOM_ID, USER);
+            inOrder.verify(saveGpsTrackPort).save(any());
+            inOrder.verify(createRunningRecordPort).create(any());
+            inOrder.verify(updateRunningPlayerPort).update(any());
+            inOrder.verify(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+        }
+
+        @Test
+        @DisplayName("S3 원본 업로드는 판정과 확정의 잠금 사이, 잠금 밖에서 한다")
+        void uploadsBetweenJudgeAndConfirmLocks() {
+            // given
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            finish();
+
+            // then -> 판정과 확정이 각자 잠그고, 업로드·날씨는 그 사이다(run 14 원인 제거)
+            InOrder inOrder = inOrder(lockRunningPlayerPort, saveGpsTrackPort, loadWeatherPort,
+                    createRunningRecordPort);
+            inOrder.verify(lockRunningPlayerPort).lockInRoom(new RunningRoomId(ROOM_ID), USER);
+            inOrder.verify(saveGpsTrackPort).save(any());
+            inOrder.verify(loadWeatherPort).load(anyDouble(), anyDouble(), any());
+            inOrder.verify(lockRunningPlayerPort).lockInRoom(new RunningRoomId(ROOM_ID), USER);
+            inOrder.verify(createRunningRecordPort).create(any());
+            // 판정 트랙 한 번만 읽는다 — 확정이 다시 읽으면 올린 원본과 기록이 다른 트랙에서 나온다
+            verify(loadRunningTrackPort, times(1)).load(ROOM_ID, USER);
+        }
+
+        @Test
+        @DisplayName("판정과 확정 사이에 다른 종료가 먼저 끝냈으면 기록을 저장하지 않는다")
+        void skipsSaveWhenFinishedInBetween() {
+            // given -> 판정 때는 RUNNING, 확정 때는 강제 종료 등이 먼저 확정해 둔 상태
+            given(lockRunningPlayerPort.lockInRoom(new RunningRoomId(ROOM_ID), USER))
+                    .willReturn(Optional.of(player(RunningPlayerStatus.RUNNING, null)),
+                            Optional.of(player(RunningPlayerStatus.COMPLETED, PAST.plusMinutes(20))));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+
+            // when
+            GoalCheck result = finisher.finish(ROOM_ID, USER_ID, true);
+
+            // then -> 이미 끝났으니 ack만 다시 — 기록이 두 번 남지 않는다
+            assertThat(result.finished()).isTrue();
+            verify(createRunningRecordPort, never()).create(any());
+            verify(updateRunningPlayerPort, never()).update(any());
+            verify(deleteRunningTrackPort).delete(ROOM_ID, USER);
+            verify(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+        }
+
+        @Test
+        @DisplayName("목표 미달로 미루면 S3·날씨를 부르지 않고 임대를 놓는다")
+        void releasesWithoutSealWhenPending() {
+            // given -> 2,800m — 목표 5,000m에 못 미친다
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            given(loadUserWeightPort.loadWeightKg(USER)).willReturn(Optional.of(WEIGHT));
+            given(loadRunningTrackPort.load(ROOM_ID, USER)).willReturn(track(1_001, 2.8));
+
+            // when
+            GoalCheck result = finisher.finish(ROOM_ID, USER_ID, false);
+
+            // then -> 목표 근처 배치마다 헛업로드가 나지 않는다
+            assertThat(result.finished()).isFalse();
+            verifyNoInteractions(saveGpsTrackPort, loadWeatherPort, createRunningRecordPort);
+            verify(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+        }
+
+        @Test
+        @DisplayName("기록을 만들 수 없는 짧은 러닝은 S3·날씨 없이 상태만 확정한다")
+        void confirmsStatusWithoutSealForShortRun() {
+            // given -> 30초 · 81m — 최소 거리·시간 미만이다
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            given(loadUserWeightPort.loadWeightKg(USER)).willReturn(Optional.of(WEIGHT));
+            given(loadRunningTrackPort.load(ROOM_ID, USER)).willReturn(track(30, 2.8));
+
+            // when
+            finish();
+
+            // then -> 주인 없는 원본 객체를 남기지 않는다
+            verifyNoInteractions(saveGpsTrackPort, loadWeatherPort, createRunningRecordPort);
+            verify(updateRunningPlayerPort).update(any());
+        }
+
+        @Test
+        @DisplayName("판정이 실패해도 임대를 놓는다")
+        void releasesWhenJudgeFails() {
+            // given -> 이 방의 참가자가 아니다
+            givenPlayer(null);
+
+            // when & then -> 안 놓으면 TTL까지 이 러너의 끝내기가 막힌다
+            assertThatThrownBy(RunningFinisherTest.this::finish).isInstanceOf(NotRoomPlayerException.class);
+            verify(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+        }
+
+        @Test
+        @DisplayName("S3 업로드가 실패하면 저장하지 않고 임대를 놓는다")
+        void releasesWhenSealFails() {
+            // given
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            given(loadUserWeightPort.loadWeightKg(USER)).willReturn(Optional.of(WEIGHT));
+            given(loadRunningTrackPort.load(ROOM_ID, USER)).willReturn(track(1_801, 2.8));
+            willThrow(new IllegalStateException("S3 down")).given(saveGpsTrackPort).save(any());
+
+            // when & then -> 확정되지 않았으니 다음 시도가 처음부터 다시 한다
+            assertThatThrownBy(RunningFinisherTest.this::finish).isInstanceOf(IllegalStateException.class);
+            verifyNoInteractions(createRunningRecordPort, updateRunningPlayerPort, deleteRunningTrackPort);
+            verify(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+        }
+
+        @Test
+        @DisplayName("임대 해제가 실패해도 이미 확정한 종료는 성공으로 답한다")
+        void keepsConfirmedFinishWhenReleaseFails() {
+            // given
+            givenPlayer(player(RunningPlayerStatus.RUNNING, null));
+            givenRoom(room(RunningRoomType.MATCH, TARGET));
+            givenTrack(track(1_801, 2.8));
+            willThrow(new IllegalStateException("redis down"))
+                    .given(finishLeasePort).release(ROOM_ID, USER, LEASE_TOKEN);
+
+            // when -> 실패로 답하면 기록은 남았는데 클라는 로컬 트랙을 붙든 채 재전송한다
+            GoalCheck result = finisher.finish(ROOM_ID, USER_ID, true);
+
+            // then -> 임대는 TTL이 지나면 풀린다
+            assertThat(result.finished()).isTrue();
+            verify(createRunningRecordPort).create(any());
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.runiverse.running_service.unit_test.running.application;
 
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
@@ -95,6 +98,7 @@ public class GetRunningSplitResultsHandlerTest {
                 loadRunningSplitsPort,
                 loadPlayerProfilesPort,
                 generateViewUrlPort,
+                new SessionRoomStartPolicy(() -> RunningEngine.SESSION),
                 PROPERTIES);
     }
 
@@ -122,6 +126,24 @@ public class GetRunningSplitResultsHandlerTest {
         assertThatThrownBy(() -> handler.handle(new GetRunningSplitResultsQuery(ROOM_ID, ME)))
                 .isInstanceOf(NotRoomPlayerException.class);
         verify(loadRunningSplitsPort, never()).loadSplits(any());
+    }
+
+    @Test
+    @DisplayName("세션이 맡은 방은 시작 시각이 지나면 내 결과가 오기 전에도 403이 아니다(D-92 · D-136)")
+    void 세션에서_달리는_참가자도_볼_수_있다() {
+        // given -> 나는 아직 JOINED, 상대는 결과가 왔다
+        givenSessionRoom(LocalDateTime.now().minusMinutes(1));
+        when(loadRunningResultPlayersPort.loadPlayers(any())).thenReturn(List.of(
+                player(ME, RunningPlayerStatus.JOINED), player(OTHER, RunningPlayerStatus.COMPLETED)));
+        givenSplits(split(OTHER, 1, 0, 1));
+        when(loadRunningResultRecordPort.loadRecord(any(), any())).thenReturn(Optional.empty());
+        when(loadPlayerProfilesPort.loadProfiles(any())).thenReturn(Map.of());
+
+        // when
+        GetRunningSplitResultsResult result = handler.handle(new GetRunningSplitResultsQuery(ROOM_ID, ME));
+
+        // then -> 구간이 있는 상대만 실린다
+        assertThat(result.players()).extracting(GetRunningSplitResultsResult.Player::userId).containsExactly(OTHER);
     }
 
     @Test
@@ -351,6 +373,14 @@ public class GetRunningSplitResultsHandlerTest {
         // when & then
         assertThat(handler.handle(new GetRunningSplitResultsQuery(ROOM_ID, ME))
                 .splitDistanceMeters()).isEqualTo(SPLIT_DISTANCE);
+    }
+
+    // 세션이 맡은 방 — 시작 시각이 지나도 메인에서는 MATCHED다
+    private void givenSessionRoom(LocalDateTime startAt) {
+        RunningRoom room = mock(RunningRoom.class);
+        when(room.getStatus()).thenReturn(RunningRoomStatus.MATCHED);
+        when(room.getStartAt()).thenReturn(startAt);
+        when(loadRunningRoomPort.loadById(any())).thenReturn(Optional.of(room));
     }
 
     private void givenRoomExists() {

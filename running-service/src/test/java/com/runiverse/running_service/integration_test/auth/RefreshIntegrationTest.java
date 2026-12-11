@@ -1,5 +1,8 @@
 package com.runiverse.running_service.integration_test.auth;
 
+import java.util.Set;
+import java.util.HashSet;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.auth.command.login.LoginCommand;
 import com.runiverse.running_service.application.auth.command.login.LoginHandler;
 import com.runiverse.running_service.application.auth.command.login.LoginResult;
@@ -31,20 +34,24 @@ public class RefreshIntegrationTest extends IntegrationTestSupport {
     private LoginHandler loginHandler;
     private RefreshHandler refreshHandler;
     private LogCapture refreshLog;
+    // 탈퇴 처리 중(D-125)으로 볼 사용자 — 테스트가 넣는다
+    private final Set<UserId> deletingUsers = new HashSet<>();
 
     @BeforeEach
     void setUp() {
         signUpHandler = newSignUpHandler();
         loginHandler = new LoginHandler(
                 userStore, passwordHasher, tokenProvider,
-                tokenProvider, refreshTokenStore, userDeviceStore);
+                tokenProvider, refreshTokenStore, userDeviceStore,
+                deletingUsers::contains);   // CheckAccountDeletingPort
         refreshHandler = new RefreshHandler(
                 tokenProvider,      // ParseRefreshTokenPort
                 refreshTokenStore,  // LoadRefreshTokenPort
                 tokenProvider,      // RefreshTokenHashPort
                 refreshTokenStore,  // DeleteRefreshTokenPort
                 tokenProvider,      // GenerateTokenPort
-                refreshTokenStore   // SaveRefreshTokenHashPort
+                refreshTokenStore,  // SaveRefreshTokenHashPort
+                deletingUsers::contains   // CheckAccountDeletingPort
         );
         refreshLog = LogCapture.of(RefreshHandler.class);
     }
@@ -202,4 +209,18 @@ public class RefreshIntegrationTest extends IntegrationTestSupport {
         assertThat(refreshLog.messages(Level.INFO))
                 .containsExactly("[인증] 토큰 재발급 성공 - userId=" + login.userId());
     }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 재발급하지 않고 저장된 해시를 바꾸지 않는다")
+    void refreshRejectedWhileAccountDeleting() {
+        // given - 탈퇴 접수가 refresh를 지우기 전에 이 요청이 저장된 해시를 읽은 경우다
+        LoginResult login = signUpAndLogin();
+        String beforeHash = refreshTokenStore.loadById(login.userId()).orElseThrow();
+        deletingUsers.add(new UserId(login.userId()));
+        // when & then
+        assertThatThrownBy(() -> refreshHandler.handle(new RefreshCommand(login.refreshToken())))
+                .isInstanceOf(AccountDeletionInProgressException.class);
+        assertThat(refreshTokenStore.loadById(login.userId())).contains(beforeHash);
+    }
+
 }

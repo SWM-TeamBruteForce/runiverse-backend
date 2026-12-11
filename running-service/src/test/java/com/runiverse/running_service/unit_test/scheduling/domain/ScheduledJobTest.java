@@ -2,6 +2,7 @@ package com.runiverse.running_service.unit_test.scheduling.domain;
 
 import com.runiverse.running_service.domain.scheduling.ScheduledJob;
 import com.runiverse.running_service.domain.scheduling.exception.ExecuteAtRequiredException;
+import com.runiverse.running_service.domain.scheduling.exception.InvalidFailedAttemptsException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidJobTargetException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidScheduledJobIdException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidSentAtException;
@@ -120,6 +121,45 @@ class ScheduledJobTest {
     }
 
     @Nested
+    @DisplayName("다시 걸기")
+    class RetryAt {
+
+        @Test
+        @DisplayName("같은 대상의 다음 시도를 새 예약으로 만들고 실행한 예약은 그대로 둔다")
+        void createsNewJobForNextAttempt() {
+            // given -> 강제 종료가 뛰는 사람이 남아 1분 뒤로 다시 건다
+            ScheduledJob job = ScheduledJob.builder()
+                    .scheduledJobId(7L)
+                    .target(JobTarget.of(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .build();
+            job.markSent(EXECUTE_AT.plusSeconds(1));
+
+            // when
+            ScheduledJob retry = job.retryAt(EXECUTE_AT.plusMinutes(1));
+
+            // then -> 새 행이라 ID가 없다. 같은 ID가 다른 시각으로 다시 오면 인스턴스의 타이머가 새 시각을 놓친다
+            assertThat(retry.isNew()).isTrue();
+            assertThat(retry.getTarget()).isEqualTo(job.getTarget());
+            assertThat(retry.getExecuteAt()).isEqualTo(EXECUTE_AT.plusMinutes(1));
+            assertThat(retry.isSent()).isFalse();
+            // 실행한 예약은 이력으로 남는다
+            assertThat(job.isSent()).isTrue();
+            assertThat(job.getExecuteAt()).isEqualTo(EXECUTE_AT);
+        }
+
+        @Test
+        @DisplayName("시각 없이는 다시 걸 수 없다")
+        void rejectsNullExecuteAt() {
+            // given
+            ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, EXECUTE_AT);
+
+            // when & then
+            assertThatThrownBy(() -> job.retryAt(null)).isInstanceOf(ExecuteAtRequiredException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("복원")
     class Restore {
 
@@ -231,6 +271,48 @@ class ScheduledJobTest {
             // when & then
             assertThatThrownBy(() -> new ScheduledJobId(0L))
                     .isInstanceOf(InvalidScheduledJobIdException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("다시 돌리기 실패 수")
+    class FailedAttempts {
+
+        @Test
+        @DisplayName("새 예약은 실패 0이다")
+        void startsAtZero() {
+            assertThat(ScheduledJob.reserve(ScheduledJobType.MATCH_CLOSE, ROOM_ID, EXECUTE_AT).getFailedAttempts())
+                    .isZero();
+        }
+
+        @Test
+        @DisplayName("실패 수가 음수면 복원하지 않는다")
+        void rejectsNegative() {
+            assertThatThrownBy(() -> ScheduledJob.builder()
+                    .target(JobTarget.of(ScheduledJobType.MATCH_CLOSE, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .failedAttempts(-1)
+                    .build())
+                    .isInstanceOf(InvalidFailedAttemptsException.class);
+        }
+
+        @Test
+        @DisplayName("실행되지 않았는데 실패가 상한에 닿으면 멈춘 예약이다 — 실행된 예약은 멈추지 않는다")
+        void stuckAtMaxFailures() {
+            assertThat(job(false, 4).isStuck(5)).isFalse();
+            assertThat(job(false, 5).isStuck(5)).isTrue();
+            assertThat(job(true, 5).isStuck(5)).isFalse();
+        }
+
+        private ScheduledJob job(boolean sent, int failedAttempts) {
+            return ScheduledJob.builder()
+                    .scheduledJobId(1L)
+                    .target(JobTarget.of(ScheduledJobType.MATCH_CLOSE, ROOM_ID))
+                    .executeAt(EXECUTE_AT)
+                    .sent(sent)
+                    .sentAt(sent ? EXECUTE_AT : null)
+                    .failedAttempts(failedAttempts)
+                    .build();
         }
     }
 }

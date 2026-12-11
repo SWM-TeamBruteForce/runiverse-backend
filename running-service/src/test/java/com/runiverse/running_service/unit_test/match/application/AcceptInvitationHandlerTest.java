@@ -1,5 +1,7 @@
 package com.runiverse.running_service.unit_test.match.application;
 
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.match.command.inviteaccept.AcceptInvitationCommand;
@@ -106,6 +108,8 @@ class AcceptInvitationHandlerTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private CheckAccountDeletingPort checkAccountDeletingPort;
 
     private AcceptInvitationHandler handler;
     private UserId host;
@@ -119,7 +123,8 @@ class AcceptInvitationHandlerTest {
                 lockMatchRoomPort, updateMatchRoomPort,
                 new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES),
                 existsActiveApplicationPort, loadUserAvgPacePort, createMatchApplicationPort,
-                loadMatchPlayersPort, roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
+                loadMatchPlayersPort, roomInfoAssembler, roomChatPresenceWriter, eventPublisher,
+                checkAccountDeletingPort);
         host = newUser();
         otherInviter = newUser();
         invitee = newUser();
@@ -341,6 +346,19 @@ class AcceptInvitationHandlerTest {
             assertThatThrownBy(AcceptInvitationHandlerTest.this::accept)
                     .isInstanceOf(RunningRoomFullException.class);
             assertThat(room.invitationStatusOf(invitee)).contains(RoomInvitationStatus.PENDING);
+            verifyNoInteractions(existsActiveApplicationPort, createMatchApplicationPort, updateMatchRoomPort);
+        }
+
+        @Test
+        @DisplayName("탈퇴 처리 중이면 거절한다")
+        void rejectsWhileAccountDeleting() {
+            // given
+            givenLocked(pendingRoom(1));
+            given(checkAccountDeletingPort.isDeleting(invitee)).willReturn(true);
+
+            // when & then
+            assertThatThrownBy(AcceptInvitationHandlerTest.this::accept)
+                    .isInstanceOf(AccountDeletionInProgressException.class);
             verifyNoInteractions(existsActiveApplicationPort, createMatchApplicationPort, updateMatchRoomPort);
         }
 

@@ -2,6 +2,7 @@ package com.runiverse.running_service.application.running.query.status;
 
 import com.runiverse.running_service.application.match.common.RecruitmentClosePolicy;
 import com.runiverse.running_service.application.match.port.out.MatchCooldownPort;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.port.in.GetUserStatusUsecase;
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
@@ -20,6 +21,7 @@ public class GetUserStatusHandler implements GetUserStatusUsecase {
     private final LoadUserStatusPort loadUserStatusPort;
     private final MatchCooldownPort matchCooldownPort;
     private final RecruitmentClosePolicy recruitmentClosePolicy;
+    private final SessionRoomStartPolicy sessionRoomStartPolicy;
 
     @Override
     public GetUserStatusResult handle(GetUserStatusQuery query) {
@@ -35,7 +37,11 @@ public class GetUserStatusHandler implements GetUserStatusUsecase {
 
     private GetUserStatusResult toResult(UserStatusRow row, LocalDateTime cooldownUntil) {
         LocalDateTime closeAt = recruitmentClosePolicy.closeAt(row.type(), row.scheduledStartAt());
-        UserRunningStatus status = UserStatusResolver.resolve(row, LocalDateTime.now(), closeAt);
+        LocalDateTime now = LocalDateTime.now();
+        // 세션이 맡은 방은 메인에서 STARTED가 되지 않아 방 상태만으로는 뛰는 중에도 READY가 나온다
+        UserRunningStatus status = sessionRoomStartPolicy.hasStarted(row.roomStatus(), row.scheduledStartAt(), now)
+                ? UserRunningStatus.RUNNING
+                : UserStatusResolver.resolve(row, now, closeAt);
         if (status == UserRunningStatus.IDLE) {
             // 닫힌 방이 활성 신청으로 남은 어긋난 데이터 — 방 값을 실어 보내면
             // 클라가 없는 방에 붙으러 간다

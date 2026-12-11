@@ -99,7 +99,7 @@ class FriendRecommendationE2eTest extends E2eTestSupport {
                         entry.getKey().userId(), entry.getValue(), hoursAgo))
                 .collect(Collectors.joining(",\n       "));
         int maxPlayerCount = type.equals("SOLO") ? 1 : 4;
-        executeSql(String.format("""
+        executeMainDb(String.format("""
                 WITH room AS (
                     INSERT INTO running_rooms (type, status, start_at, close_at, target_distance, avg_pace,
                                                max_player_count, current_player_count, created_at, updated_at)

@@ -1,0 +1,28 @@
+{
+  "topic": "running-room.confirmed",
+  "key": "125",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb369f" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "ROOM_CONFIRMED",
+    "running_room_id": 125,
+    "room_type": "MATCH",
+    "start_at": "2026-12-05T19:00:00+09:00",
+    "matching_closed_at": "2026-12-05T18:50:00+09:00",
+    "force_finish_at": "2026-12-06T01:00:00+09:00",
+    "target_distance": 5000,
+    "max_player_count": 4,
+    "cooldowns": { "leave_seconds": 1200, "early_finish_seconds": 1200 },
+    "players": [
+      {
+        "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+        "running_player_id": 301,
+        "weight_kg": 68.5,
+        "profile": {
+          "nickname": "완두콩",
+          "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a01.jpg"
+        }
+      }
+    ]
+  }
+}

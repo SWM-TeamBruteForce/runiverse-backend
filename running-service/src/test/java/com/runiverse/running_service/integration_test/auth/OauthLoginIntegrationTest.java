@@ -1,5 +1,9 @@
 package com.runiverse.running_service.integration_test.auth;
 
+import java.util.Set;
+import java.util.HashSet;
+import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import ch.qos.logback.classic.Level;
 import com.runiverse.running_service.application.auth.command.oauthlogin.OauthLoginCommand;
 import com.runiverse.running_service.application.auth.command.oauthlogin.OauthLoginHandler;
@@ -48,6 +52,8 @@ public class OauthLoginIntegrationTest extends IntegrationTestSupport {
     private LogCapture handlerLog;
     private SimpleMeterRegistry meterRegistry;
     private LogCapture resolverLog;
+    // 탈퇴 처리 중(D-125)으로 볼 사용자 — 테스트가 넣는다
+    private final Set<UserId> deletingUsers = new HashSet<>();
 
     @BeforeEach
     void setUp() {
@@ -63,7 +69,8 @@ public class OauthLoginIntegrationTest extends IntegrationTestSupport {
                 userDeviceStore,    // DeactivateUserDevicesPort
                 tokenProvider,      // GenerateTokenPort
                 tokenProvider,      // RefreshTokenHashPort
-                refreshTokenStore   // SaveRefreshTokenHashPort
+                refreshTokenStore,  // SaveRefreshTokenHashPort
+                deletingUsers::contains   // CheckAccountDeletingPort
         );
         meterRegistry = new SimpleMeterRegistry();
         oauthLoginHandler = new OauthLoginHandler(
@@ -382,4 +389,18 @@ public class OauthLoginIntegrationTest extends IntegrationTestSupport {
         assertThat(oauthLoginCounter("unknown", "failure", "UNSUPPORTED_PROVIDER")).isNotNull();
         assertThat(meterRegistry.find("runiverse.auth.oauthlogin").tag("provider", "naver").counter()).isNull();
     }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 같은 소셜 계정으로 다시 들어오지 못하고 새로 가입되지도 않는다")
+    void oauthLoginRejectedWhileAccountDeleting() {
+        // given - 계정이 아직 남아 있어 재가입도 기존 계정으로 잡힌다
+        OauthLoginResult first = login();
+        refreshTokenStore.delete(new UserId(first.userId()));
+        deletingUsers.add(new UserId(first.userId()));
+        // when & then
+        assertThatThrownBy(this::login).isInstanceOf(AccountDeletionInProgressException.class);
+        assertThat(userStore.size()).isEqualTo(1);
+        assertThat(refreshTokenStore.loadById(first.userId())).isEmpty();
+    }
+
 }

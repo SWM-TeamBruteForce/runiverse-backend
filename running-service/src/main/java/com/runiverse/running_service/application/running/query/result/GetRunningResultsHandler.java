@@ -3,6 +3,7 @@ package com.runiverse.running_service.application.running.query.result;
 import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
 import com.runiverse.running_service.application.running.common.PolylineDecoder;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
 import com.runiverse.running_service.application.running.port.in.GetRunningResultsUsecase;
@@ -15,11 +16,13 @@ import com.runiverse.running_service.application.running.port.out.RunningResultR
 import com.runiverse.running_service.application.user.port.out.GenerateViewUrlPort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
+import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +42,7 @@ public class GetRunningResultsHandler implements GetRunningResultsUsecase {
     private final LoadRunningResultRecordPort loadRunningResultRecordPort;
     private final LoadPlayerProfilesPort loadPlayerProfilesPort;
     private final GenerateViewUrlPort generateViewUrlPort;
+    private final SessionRoomStartPolicy sessionRoomStartPolicy;
 
     @Override
     public GetRunningResultsResult handle(GetRunningResultsQuery query) {
@@ -46,10 +50,13 @@ public class GetRunningResultsHandler implements GetRunningResultsUsecase {
         UserId viewerId = new UserId(query.viewerId());
         // 1. 없는 방과 남의 방을 나눈다 — 방이 없으면 404, 있는데 참가자가 아니면 403.
         //    순서를 뒤집으면 없는 방에 403이 나가면서 방의 존재 여부가 새어 나간다
-        loadRunningRoomPort.loadById(roomId).orElseThrow(RunningResultNotFoundException::new);
+        RunningRoom room = loadRunningRoomPort.loadById(roomId).orElseThrow(RunningResultNotFoundException::new);
+        // 세션이 맡은 방은 결과가 오기 전 참가자가 JOINED로 남는다 — 시작한 방이면 달리는 중으로 본다(D-92 · D-136)
+        boolean startedOnSession = sessionRoomStartPolicy.hasStarted(
+                room.getStatus(), room.getStartAt(), LocalDateTime.now());
 
         List<RunningResultPlayer> players = loadRunningResultPlayersPort.loadPlayers(roomId).stream()
-                .filter(player -> player.status().hasStartedRunning())
+                .filter(player -> hasStarted(player.status(), startedOnSession))
                 .toList();
         // 2. 러닝에 들어가지 않은 사람은 이 방의 결과를 볼 수 없다
         if (players.stream().noneMatch(player -> player.userId().equals(query.viewerId()))) {
@@ -73,6 +80,10 @@ public class GetRunningResultsHandler implements GetRunningResultsUsecase {
                 players.stream()
                         .map(player -> toPlayer(player, profiles, query.viewerId()))
                         .toList());
+    }
+
+    private static boolean hasStarted(RunningPlayerStatus status, boolean startedOnSession) {
+        return status.hasStartedRunning() || (startedOnSession && status == RunningPlayerStatus.JOINED);
     }
 
     // 조각마다 풀어 좌표 배열 하나로 내린다.
@@ -107,9 +118,11 @@ public class GetRunningResultsHandler implements GetRunningResultsUsecase {
     }
 
     // 응답은 두 값뿐이다 — 페널티 여부는 본인 매칭 쿨다운용 내부 판정이라 남의 화면에 뿌리지 않는다.
-    // 러닝을 시작한 참가자만 걸러 여기 오는 것은 넷뿐이므로, RUNNING이 아니면 전부 끝난 참가자다
+    // 여기 오는 JOINED는 세션에서 아직 달리는 참가자뿐이고, 나머지는 전부 끝난 참가자다
     private String status(RunningPlayerStatus status) {
-        return status == RunningPlayerStatus.RUNNING ? STATUS_RUNNING : STATUS_COMPLETED;
+        return status == RunningPlayerStatus.RUNNING || status == RunningPlayerStatus.JOINED
+                ? STATUS_RUNNING
+                : STATUS_COMPLETED;
     }
 
     // 사진이 없으면 URL도 없다

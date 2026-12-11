@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.auth.command.login;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.auth.exception.InvalidCredentialsException;
 import com.runiverse.running_service.application.auth.port.in.LoginUsecase;
 import com.runiverse.running_service.application.auth.port.out.GenerateTokenPort;
@@ -28,6 +30,7 @@ public class LoginHandler implements LoginUsecase {
     private final RefreshTokenHashPort refreshTokenHashPort;
     private final SaveRefreshTokenHashPort saveRefreshTokenPort;
     private final DeactivateUserDevicesPort deactivateUserDevicesPort;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public LoginResult handle(LoginCommand command) {
@@ -46,6 +49,12 @@ public class LoginHandler implements LoginUsecase {
         if (!passwordChecked) {
             log.info("[인증] 로그인 실패: 비밀번호 불일치 - userId={}", user.getUserId().value());
             throw new InvalidCredentialsException();
+        }
+
+        // 탈퇴 처리 중이면 로그인시키지 않는다(D-125) — 비밀번호가 맞은 뒤에 봐 계정 상태를 남에게 드러내지 않는다
+        if (checkAccountDeletingPort.isDeleting(user.getUserId())) {
+            log.info("[인증] 로그인 실패: 탈퇴 처리 중 - userId={}", user.getUserId().value());
+            throw new AccountDeletionInProgressException();
         }
 
         // 3. 다른 기기에서 쓰던 세션이 이 로그인으로 끝난다 — 그 기기들로 푸시가 가지 않게 끈다.

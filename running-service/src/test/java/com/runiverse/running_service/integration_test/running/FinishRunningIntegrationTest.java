@@ -1,5 +1,6 @@
 package com.runiverse.running_service.integration_test.running;
 
+import com.runiverse.running_service.application.running.exception.RunningFinishInProgressException;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
@@ -19,6 +20,8 @@ import com.runiverse.running_service.application.running.common.GoalCheck;
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
+import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.port.out.LiveRunningStatus;
 import com.runiverse.running_service.application.running.port.out.RunningComboUpdate;
@@ -37,6 +40,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.infrastructure.metrics.running.RunningMetricAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +58,7 @@ import java.util.UUID;
 
 import static com.runiverse.running_service.support.TrackFilterFixtures.DEFAULT_PROPERTIES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("러닝 종료 통합 테스트")
@@ -97,7 +102,9 @@ public class FinishRunningIntegrationTest extends IntegrationTestSupport {
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         startRunningHandler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort
@@ -106,32 +113,30 @@ public class FinishRunningIntegrationTest extends IntegrationTestSupport {
                 runningStore      // UpdateRunningPlayerPort
         );
         RunningFinisher runningFinisher = new RunningFinisher(
-                runningStore,       // LockRunningRoomPort
-                runningStore,       // LockRunningPlayerPort
-                runningTrackStore,  // LoadRunningTrackPort
-                onboardingStore,    // LoadUserWeightPort
-                weatherProvider,    // LoadWeatherPort
-                gpsTrackUploader,   // SaveGpsTrackPort
-                runningRecordStore, // CreateRunningRecordPort
-                runningStore,       // UpdateRunningPlayerPort
-                runningTrackStore,  // DeleteRunningTrackPort
-                runningStore,       // ExistsRunningPlayerPort
-                runningStore,       // UpdateRunningRoomPort
-                // 쿨다운 발급은 이 테스트의 주제가 아니다 — 아무것도 하지 않는다
-                (userId, cooldown) -> {
-                },                  // StartMatchCooldownPort
-                runningRecordStore, // ExistsRunningRecordPort
-                runningRecordStore, // LoadRecentRunningPacesPort
-                onboardingStore,    // UpdateUserAvgPacePort
-                new LiveRunningStatusChanger( // LiveRunningStatusChanger
-                        liveRunningStatusStore, runningDistanceStore, runningProgressPublisher),
-                newRunningComboArchiver(), // RunningComboArchiver
-                runningComboStore,  // MarkRunningComboFinishedPort
-                event -> {          // ApplicationEventPublisher
-                },
-                PROPERTIES
-                ,
-                DEFAULT_PROPERTIES,
+                finishLeaseStore, // FinishLeasePort
+                new RunningFinishSteps(
+                        runningStore, // LockRunningRoomPort
+                        runningStore, // LockRunningPlayerPort
+                        runningTrackStore, // LoadRunningTrackPort
+                        onboardingStore, // LoadUserWeightPort
+                        runningRecordStore, // CreateRunningRecordPort
+                        runningStore, // UpdateRunningPlayerPort
+                        runningTrackStore, // DeleteRunningTrackPort
+                        runningStore, // ExistsRunningPlayerPort
+                        runningStore, // UpdateRunningRoomPort
+                        (userId, cooldown) -> { }, // StartMatchCooldownPort
+                        runningRecordStore, // ExistsRunningRecordPort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
+                        new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
+                        newRunningComboArchiver(), // RunningComboArchiver
+                        runningComboStore, // MarkRunningComboFinishedPort
+                        event -> { }, // ApplicationEventPublisher
+                        PROPERTIES, // RunningFinishProperties
+                        DEFAULT_PROPERTIES, // TrackFilterProperties
+                        new RunningMetricAdapter(meterRegistry)), // RecordRunningMetricPort
+                gpsTrackUploader, // SaveGpsTrackPort
+                weatherProvider, // LoadWeatherPort
+                PROPERTIES, // RunningFinishProperties
                 new RunningMetricAdapter(meterRegistry));
         updateRunningLocationHandler = new UpdateRunningLocationHandler(
                 runningTrackStore,     // AppendRunningTrackPort
@@ -224,6 +229,42 @@ public class FinishRunningIntegrationTest extends IntegrationTestSupport {
         assertThat(storedPlayer(runningRoomId).getDeletedAt()).isPresent();
         // 혼자 뛰었어도 CANCELLED가 아니라 FINISHED다
         assertThat(storedRoom(runningRoomId).getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        assertThat(runningRecordStore.size()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("다른 연결이 끝내는 중이면 확정하지 않고 거절한다 — 사용자가 다시 누르면 된다")
+    void rejectsFinishWhileAnotherConnectionFinishes() {
+        // given -> 다시 붙기 전 소켓이 같은 러닝의 봉인(S3·날씨)을 하는 중이다
+        UUID userId = onboardedUser(EMAIL, NICKNAME);
+        Long runningRoomId = runningRoom(userId);
+        runFor(userId, runningRoomId, 400);
+        finishLeaseStore.hold(runningRoomId, new UserId(userId));
+
+        // when & then -> RUNNING_TRACK_UNAVAILABLE로 나가 앱이 '다시 길게 눌러주세요'로 안내한다
+        assertThatThrownBy(() -> finish(userId, runningRoomId))
+                .isInstanceOf(RunningFinishInProgressException.class);
+        assertThat(storedPlayer(runningRoomId).getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
+        assertThat(runningRecordStore.size()).isZero();
+        assertThat(meterRegistry.get("runiverse.running.finish.inprogress")
+                .tag("trigger", "user").counter().count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("끝낸 뒤에는 임대가 남지 않는다")
+    void releasesLeaseAfterFinish() {
+        // given
+        UUID userId = onboardedUser(EMAIL, NICKNAME);
+        Long runningRoomId = runningRoom(userId);
+        runFor(userId, runningRoomId, 400);
+
+        // when
+        finish(userId, runningRoomId);
+
+        // then -> 남으면 ack를 못 받은 클라의 재전송이 TTL까지 막힌다
+        assertThat(finishLeaseStore.isHeld(runningRoomId, new UserId(userId))).isFalse();
+        // 재전송은 이미 끝난 것으로 ack만 다시 받는다
+        assertThatCode(() -> finish(userId, runningRoomId)).doesNotThrowAnyException();
         assertThat(runningRecordStore.size()).isEqualTo(1);
     }
 

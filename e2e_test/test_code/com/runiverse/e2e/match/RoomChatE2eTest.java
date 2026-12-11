@@ -71,7 +71,7 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(reply.number("chatId")).isGreaterThan(chatId);   // 생성 순서대로 커진다
 
             // then - 저장된 행이 응답과 같다
-            List<String> rows = querySql("""
+            List<String> rows = queryMainDb("""
                     SELECT running_room_id, user_id, type, content, edited_at IS NULL, deleted_at IS NULL
                     FROM running_room_chats WHERE running_room_chat_id = %d
                     """.formatted(chatId));
@@ -111,7 +111,7 @@ class RoomChatE2eTest extends E2eTestSupport {
             // then - 목록에도 같은 값으로 남는다(DB CHECK·JPQL을 탄다)
             assertThat(get(chatsPath(runningRoomId), guest.accessToken()).objects("items").subList(0, 3))
                     .containsExactly(rejoined, left, joined);
-            assertThat(querySql("SELECT type, content IS NULL FROM running_room_chats WHERE running_room_chat_id = "
+            assertThat(queryMainDb("SELECT type, content IS NULL FROM running_room_chats WHERE running_room_chat_id = "
                     + joined.get("chatId"))).containsExactly("JOINED|t");
 
             // then - 들어온 본인이어도 안내 줄은 없는 메시지와 같다
@@ -191,7 +191,7 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(tooLong.text("message")).isEqualTo("메시지는 200자 이하여야 합니다.");
             assertThat(noToken.status()).isEqualTo(401);
             // 들어왔다는 안내 줄 하나만 있다
-            assertThat(querySql("SELECT type FROM running_room_chats WHERE running_room_id = " + runningRoomId))
+            assertThat(queryMainDb("SELECT type FROM running_room_chats WHERE running_room_id = " + runningRoomId))
                     .containsExactly("JOINED");
         } finally {
             leave(member);
@@ -204,7 +204,7 @@ class RoomChatE2eTest extends E2eTestSupport {
         // given - 시작 스케줄러를 기다리지 않고 방 상태만 시작으로 바꾼다(배정·신청은 그대로다)
         TestUser member = signUpAndOnboard();
         int runningRoomId = apply(member).number("runningRoomId");
-        executeSql("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
+        executeMainDb("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
 
         try {
             // when
@@ -216,7 +216,32 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(response.text("message")).isEqualTo("지금은 채팅할 수 없습니다.");
         } finally {
             // 다른 테스트가 같은 슬롯에 붙지 않도록 모집 중으로 되돌린 뒤 나간다
-            executeSql("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
+            leave(member);
+        }
+    }
+
+    @Test
+    @DisplayName("확정 후 대기 방이라도 시작 시각이 지났으면 409 ROOM_CHAT_CLOSED다")
+    void closedAfterStartTimeWhileMatched() {
+        // given - 세션 엔진이면 메인 사본은 STARTED를 몰라 MATCHED로 남는다 — 상태는 MATCHED로, 시작 시각만 1분 전(KST)으로 옮긴다
+        TestUser member = signUpAndOnboard();
+        int runningRoomId = apply(member).number("runningRoomId");
+        String roomFilter = " WHERE running_room_id = " + runningRoomId;
+        String originalStartAt = queryMainDb("SELECT start_at FROM running_rooms" + roomFilter).get(0);
+        executeMainDb("UPDATE running_rooms SET status = 'MATCHED', "
+                + "start_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '1 minute'" + roomFilter);
+
+        try {
+            // when
+            Response response = post(chatsPath(runningRoomId), Map.of("content", "출발!"), member.accessToken());
+
+            // then
+            assertThat(response.status()).isEqualTo(409);
+            assertThat(response.text("code")).isEqualTo("ROOM_CHAT_CLOSED");
+        } finally {
+            // 다른 테스트가 같은 슬롯에 붙지 않도록 모집 중 · 원래 시각으로 되돌린 뒤 나간다
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHING', start_at = '" + originalStartAt + "'" + roomFilter);
             leave(member);
         }
     }
@@ -292,7 +317,7 @@ class RoomChatE2eTest extends E2eTestSupport {
                     .containsEntry("content", "남는 말")
                     .containsEntry("isDeleted", false);
             // then - 원문은 신고 대응용으로 행에 남는다
-            assertThat(querySql("SELECT content FROM running_room_chats WHERE running_room_chat_id = " + deletedId))
+            assertThat(queryMainDb("SELECT content FROM running_room_chats WHERE running_room_chat_id = " + deletedId))
                     .containsExactly("지울 말");
         } finally {
             leave(member);
@@ -327,9 +352,9 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(edited.text("createdAt")).isEqualTo(sent.text("createdAt"));
             assertThat(guestStream.await("ROOM_CHAT_EDITED")).isEqualTo(edited.body());
             // then - 행을 잠그고 직전 내용을 이력에 남긴 뒤 바꿨다(FOR UPDATE·이력 INSERT는 실제 DB에서만 확인된다)
-            assertThat(querySql("SELECT content FROM running_room_chat_histories WHERE running_room_chat_id = " + chatId))
+            assertThat(queryMainDb("SELECT content FROM running_room_chat_histories WHERE running_room_chat_id = " + chatId))
                     .containsExactly("곧 출발해요");
-            assertThat(querySql("SELECT content, edited_at IS NOT NULL FROM running_room_chats WHERE running_room_chat_id = " + chatId))
+            assertThat(queryMainDb("SELECT content, edited_at IS NOT NULL FROM running_room_chats WHERE running_room_chat_id = " + chatId))
                     .containsExactly("조금 늦어요|t");
 
             // when - host가 지운다
@@ -343,9 +368,9 @@ class RoomChatE2eTest extends E2eTestSupport {
                     .containsEntry("content", null)
                     .containsEntry("isDeleted", true);
             // then - 원문은 행에 남고 이력은 늘지 않는다(삭제는 이력을 남기지 않는다)
-            assertThat(querySql("SELECT content, deleted_at IS NOT NULL FROM running_room_chats WHERE running_room_chat_id = " + chatId))
+            assertThat(queryMainDb("SELECT content, deleted_at IS NOT NULL FROM running_room_chats WHERE running_room_chat_id = " + chatId))
                     .containsExactly("조금 늦어요|t");
-            assertThat(querySql("SELECT count(*) FROM running_room_chat_histories WHERE running_room_chat_id = " + chatId))
+            assertThat(queryMainDb("SELECT count(*) FROM running_room_chat_histories WHERE running_room_chat_id = " + chatId))
                     .containsExactly("1");
 
             // then - host는 자기 수정·삭제 이벤트를 받지 않는다: 뒤이어 guest가 보낸 것이 host의 첫 채팅 이벤트다
@@ -389,17 +414,17 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(delete(chatPath(runningRoomId, chatId), null).status()).isEqualTo(401);
 
             // when & then - 러닝이 시작되면 내 메시지라도 막힌다
-            executeSql("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
+            executeMainDb("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
             Response closed = patch(chatPath(runningRoomId, chatId), Map.of("content", "바꿈"), owner.accessToken());
             assertThat(closed.status()).isEqualTo(409);
             assertThat(closed.text("code")).isEqualTo("ROOM_CHAT_CLOSED");
             assertThat(delete(chatPath(runningRoomId, chatId), owner.accessToken()).status()).isEqualTo(409);
 
             // then - 아무것도 바뀌지 않았다
-            assertThat(querySql("SELECT content, edited_at IS NULL, deleted_at IS NULL FROM running_room_chats "
+            assertThat(queryMainDb("SELECT content, edited_at IS NULL, deleted_at IS NULL FROM running_room_chats "
                     + "WHERE running_room_chat_id = " + chatId)).containsExactly("내 말|t|t");
         } finally {
-            executeSql("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
             leave(owner);
             leave(other);
         }
@@ -423,12 +448,12 @@ class RoomChatE2eTest extends E2eTestSupport {
             assertThat(brokenCursor.text("code")).isEqualTo("INVALID_REQUEST");
             assertThat(get(chatsPath(runningRoomId), null).status()).isEqualTo(401);
 
-            executeSql("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
+            executeMainDb("UPDATE running_rooms SET status = 'STARTED' WHERE running_room_id = " + runningRoomId);
             Response closed = get(chatsPath(runningRoomId), member.accessToken());
             assertThat(closed.status()).isEqualTo(409);
             assertThat(closed.text("code")).isEqualTo("ROOM_CHAT_CLOSED");
         } finally {
-            executeSql("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
+            executeMainDb("UPDATE running_rooms SET status = 'MATCHING' WHERE running_room_id = " + runningRoomId);
             leave(member);
         }
     }

@@ -1,6 +1,7 @@
 package com.runiverse.running_service.domain.scheduling;
 
 import com.runiverse.running_service.domain.scheduling.exception.ExecuteAtRequiredException;
+import com.runiverse.running_service.domain.scheduling.exception.InvalidFailedAttemptsException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidJobTargetException;
 import com.runiverse.running_service.domain.scheduling.exception.InvalidSentAtException;
 import com.runiverse.running_service.domain.scheduling.exception.ScheduledJobAlreadySentException;
@@ -25,10 +26,12 @@ public class ScheduledJob {
     private final LocalDateTime executeAt;
     private boolean sent;
     private LocalDateTime sentAt;
+    // 밀린 예약 다시 돌리기(D-128)가 실패를 센다 — 실행이 롤백되어도 남도록 따로 올린다
+    private final int failedAttempts;
 
     @Builder
     private ScheduledJob(Long scheduledJobId, JobTarget target, LocalDateTime executeAt,
-                         boolean sent, LocalDateTime sentAt) {
+                         boolean sent, LocalDateTime sentAt, int failedAttempts) {
         if (target == null) {
             throw new InvalidJobTargetException();
         }
@@ -36,11 +39,15 @@ public class ScheduledJob {
             throw new ExecuteAtRequiredException();
         }
         validateSentAt(sent, sentAt);
+        if (failedAttempts < 0) {
+            throw new InvalidFailedAttemptsException();
+        }
         this.scheduledJobId = scheduledJobId;
         this.target = target;
         this.executeAt = executeAt;
         this.sent = sent;
         this.sentAt = sentAt;
+        this.failedAttempts = failedAttempts;
     }
 
     public static ScheduledJob reserve(ScheduledJobType type, Long targetId,
@@ -62,9 +69,24 @@ public class ScheduledJob {
         this.sentAt = sentAt;
     }
 
+    // 끝나지 않은 작업의 다음 시도를 새 예약으로 만든다 — 선점한 실행 안에서만 부른다.
+    // 이 예약은 실행된 이력으로 남고 다음 시도는 새 행이다: 행마다 시각이 하나로 굳어 있어야
+    // 같은 ID가 다른 시각으로 다시 오지 않는다(인스턴스마다 든 타이머가 ID로 걸린다)
+    public ScheduledJob retryAt(LocalDateTime executeAt) {
+        return ScheduledJob.builder()
+                .target(target)
+                .executeAt(executeAt)
+                .build();
+    }
+
     // 부팅 복구가 쓴다 — 이미 지난 예약은 타이머를 걸지 않고 즉시 실행한다
     public boolean isDue(LocalDateTime now) {
         return !now.isBefore(executeAt);
+    }
+
+    // 다시 돌려도 계속 실패해 멈춘 예약인가 — 사람이 볼 때까지 다시 돌리지 않는다
+    public boolean isStuck(int maxFailures) {
+        return !sent && failedAttempts >= maxFailures;
     }
 
     public boolean isNew() {

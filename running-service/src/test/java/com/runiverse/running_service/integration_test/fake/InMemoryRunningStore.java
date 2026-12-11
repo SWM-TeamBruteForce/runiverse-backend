@@ -25,12 +25,16 @@ import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.metric.vo.Distance;
 import com.runiverse.running_service.domain.running.metric.vo.Pace;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
+import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.RunningRoom.InvitationDraft;
 import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
+import com.runiverse.running_service.domain.running.room.vo.RoomInvitationStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -200,6 +204,107 @@ public class InMemoryRunningStore implements CreateRunningPlayerPort, CreateRunn
             throw new IllegalStateException("없는 신청은 갱신할 수 없다");
         }
         players.put(id, copyWithId(player, id));
+    }
+
+    // 결과 반영의 벌크 UPDATE처럼 상태 전이 규칙을 거치지 않고 그 칸만 바꾼다
+    @Override
+    public void writeResultStatus(RunningPlayerId runningPlayerId, RunningPlayerStatus status, LocalDateTime now) {
+        RunningPlayer player = players.get(runningPlayerId.value());
+        if (player != null) {
+            players.put(runningPlayerId.value(), rebuild(player, status, player.getDeletedAt().orElse(null)));
+        }
+    }
+
+    @Override
+    public void releaseSeat(RunningRoomId runningRoomId, UserId userId, RunningPlayerId runningPlayerId,
+                            LocalDateTime now) {
+        RunningPlayer player = players.get(runningPlayerId.value());
+        if (player != null && player.getDeletedAt().isEmpty()) {
+            players.put(runningPlayerId.value(), rebuild(player, player.getStatus(), now));
+        }
+        RunningRoom room = rooms.get(runningRoomId.value());
+        if (room == null) {
+            return;
+        }
+        List<SessionDraft> sessions = sessionsOf(room).stream()
+                .map(session -> session.userId().equals(userId) && session.runningPlayerId().equals(runningPlayerId)
+                        ? new SessionDraft(session.userId(), session.runningPlayerId(), session.leaveCount(), false)
+                        : session)
+                .toList();
+        rooms.put(runningRoomId.value(), rebuild(room, room.getStatus(), room.getCloseAt().orElse(null),
+                sessions, invitationsOf(room)));
+    }
+
+    @Override
+    public void markInvitationLeft(RunningRoomId runningRoomId, UserId inviteeId, LocalDateTime now) {
+        RunningRoom room = rooms.get(runningRoomId.value());
+        if (room == null) {
+            return;
+        }
+        List<InvitationDraft> invitations = invitationsOf(room).stream()
+                .map(invitation -> invitation.inviteeId().equals(inviteeId)
+                        && invitation.status() == RoomInvitationStatus.ACCEPTED
+                        ? new InvitationDraft(invitation.inviterId(), invitation.inviteeId(),
+                        RoomInvitationStatus.LEFT, invitation.inviteCount())
+                        : invitation)
+                .toList();
+        rooms.put(runningRoomId.value(), rebuild(room, room.getStatus(), room.getCloseAt().orElse(null),
+                sessionsOf(room), invitations));
+    }
+
+    @Override
+    public boolean closeIfOpen(RunningRoomId runningRoomId, RunningRoomStatus status, LocalDateTime closedAt,
+                               LocalDateTime now) {
+        RunningRoom room = rooms.get(runningRoomId.value());
+        if (room == null || room.getStatus().isTerminal()) {
+            return false;
+        }
+        rooms.put(runningRoomId.value(), rebuild(room, status, closedAt, sessionsOf(room), invitationsOf(room)));
+        return true;
+    }
+
+    private RunningPlayer rebuild(RunningPlayer player, RunningPlayerStatus status, LocalDateTime deletedAt) {
+        return RunningPlayer.builder()
+                .runningPlayerId(player.getRunningPlayerId().orElseThrow().value())
+                .userId(player.getUserId().value())
+                .status(status)
+                .avgPace(player.getAvgPace().secondsPerKm())
+                .targetDistance(player.getTargetDistance().meters())
+                .desiredPlayerCount(player.getDesiredPlayerCount().value())
+                .startAt(player.getStartAt())
+                .deletedAt(deletedAt)
+                .build();
+    }
+
+    private RunningRoom rebuild(RunningRoom room, RunningRoomStatus status, LocalDateTime closeAt,
+                                List<SessionDraft> sessions, List<InvitationDraft> invitations) {
+        return RunningRoom.builder()
+                .runningRoomId(room.getRunningRoomId().orElseThrow().value())
+                .type(room.getType())
+                .status(status)
+                .startAt(room.getStartAt())
+                .closeAt(closeAt)
+                .targetDistance(room.getTargetDistance().map(Distance::meters).orElse(null))
+                .avgPace(room.getAvgPace().map(Pace::secondsPerKm).orElse(null))
+                .currentPlayerCount(room.getPlayerCount().current())
+                .maxPlayerCount(room.getPlayerCount().max())
+                .sessions(sessions)
+                .invitations(invitations)
+                .build();
+    }
+
+    private static List<SessionDraft> sessionsOf(RunningRoom room) {
+        return room.getSessions().stream()
+                .map(session -> new SessionDraft(session.getUserId(), session.getRunningPlayerId(),
+                        session.getLeaveCount().value(), session.isConnected()))
+                .toList();
+    }
+
+    private static List<InvitationDraft> invitationsOf(RunningRoom room) {
+        return room.getInvitations().stream()
+                .map(invitation -> new InvitationDraft(invitation.getInviterId(), invitation.getInviteeId(),
+                        invitation.getStatus(), invitation.getInviteCount().value()))
+                .toList();
     }
 
     private RunningPlayer copyWithId(RunningPlayer player, long id) {

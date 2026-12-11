@@ -1,5 +1,8 @@
 package com.runiverse.running_service.unit_test.running.application;
 
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
@@ -75,7 +78,8 @@ public class GetRunningResultHandlerTest {
                 loadRunningResultPlayersPort,
                 loadRunningResultRecordPort,
                 loadPlayerProfilesPort,
-                generateViewUrlPort);
+                generateViewUrlPort,
+                new SessionRoomStartPolicy(() -> RunningEngine.SESSION));
     }
 
     @Test
@@ -112,6 +116,34 @@ public class GetRunningResultHandlerTest {
         givenPlayers(
                 withoutRecord(ME, RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY),
                 finished(OTHER, RunningPlayerStatus.COMPLETED));
+
+        // when & then
+        assertThatThrownBy(() -> handler.handle(new GetRunningResultsQuery(ROOM_ID, ME)))
+                .isInstanceOf(NotRoomPlayerException.class);
+    }
+
+    @Test
+    @DisplayName("세션이 맡은 방은 시작 시각이 지나면 결과가 오기 전 참가자도 달리는 중으로 본다(D-92 · D-136)")
+    void 세션에서_달리는_참가자는_달리는_중이다() {
+        // given -> 나도 상대도 결과가 아직 오지 않아 메인에는 JOINED다
+        givenSessionRoom(LocalDateTime.now().minusMinutes(1));
+        givenPlayers(withoutRecord(ME, RunningPlayerStatus.JOINED), withoutRecord(OTHER, RunningPlayerStatus.JOINED));
+        givenProfiles(profile(ME, "동완러너", null), profile(OTHER, "러닝초보", null));
+
+        // when
+        GetRunningResultsResult result = handler.handle(new GetRunningResultsQuery(ROOM_ID, ME));
+
+        // then -> 403이 아니고, 둘 다 달리는 중이다
+        assertThat(result.players()).extracting(GetRunningResultsResult.Player::status)
+                .containsExactly("RUNNING", "RUNNING");
+    }
+
+    @Test
+    @DisplayName("세션이 맡은 방도 시작 시각 전이면 403이다")
+    void 세션_방도_시작_전이면_403이다() {
+        // given
+        givenSessionRoom(LocalDateTime.now().plusMinutes(1));
+        givenPlayers(withoutRecord(ME, RunningPlayerStatus.JOINED));
 
         // when & then
         assertThatThrownBy(() -> handler.handle(new GetRunningResultsQuery(ROOM_ID, ME)))
@@ -273,6 +305,14 @@ public class GetRunningResultHandlerTest {
         assertThat(me.isMe()).isTrue();
         assertThat(me.isDeleted()).isFalse();
         verify(generateViewUrlPort, never()).generate(anyString());
+    }
+
+    // 세션이 맡은 방 — 시작 시각이 지나도 메인에서는 MATCHED다
+    private void givenSessionRoom(LocalDateTime startAt) {
+        RunningRoom room = mock(RunningRoom.class);
+        when(room.getStatus()).thenReturn(RunningRoomStatus.MATCHED);
+        when(room.getStartAt()).thenReturn(startAt);
+        when(loadRunningRoomPort.loadById(any())).thenReturn(Optional.of(room));
     }
 
     private void givenRoomExists() {

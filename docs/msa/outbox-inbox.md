@@ -4,23 +4,15 @@
 
 | 무엇 | 어디 |
 |---|---|
-| 테이블 스키마 (정본) | [erd.md](../erd.md) `outbox_events` (inbox 테이블은 정하면 여기에 더한다) |
+| 테이블 스키마 (정본) | [erd.md](../erd.md) `outbox_events` · `inbox_events` |
 | 이벤트 계약 (토픽·본문 필드) | [api-spec.md](../api-spec.md) 9-5 |
 | 아웃박스 행이 Kafka로 나가는 경로 | [cdc.md](cdc.md) — Debezium · PostgreSQL 논리 복제 |
 | 토픽·계정·권한 | [kafka.md](kafka.md) |
-| 코드 위치 | [architecture.md](../architecture.md) 패키지 구조 `infrastructure/kafka/` |
+| 코드 위치 | [architecture.md](../architecture.md) 「패키지 구조」 — 아웃박스 · inbox는 `infrastructure/kafka/`, 리스너는 `presentation/<domain>/kafka/` |
 
 ## 왜 쓰는가
 
-저장과 이벤트 발행은 서로 다른 시스템(Postgres·Kafka)이라 한 트랜잭션으로 묶을 수 없다. 앱이 직접 보내면 둘 중 하나가 깨진다.
-
-| 보내는 시점 | 깨지는 경우 | 결과 |
-|---|---|---|
-| 커밋 전에 보낸다 | 보낸 뒤 롤백된다 | 저장되지 않은 카드의 음악이 만들어진다 |
-| 커밋 뒤에 보낸다 | 보내기 전에 발행이 실패하거나 인스턴스가 죽는다 | 이벤트가 사라져 음악이 `GENERATING`에 영영 머문다 |
-
-- **아웃박스(보내는 쪽)**: 이벤트를 Kafka가 아니라 **같은 DB의 테이블에, 저장과 같은 트랜잭션으로** 쓴다. 저장과 이벤트가 함께 커밋되거나 함께 롤백된다. 커밋된 행을 Kafka로 옮기는 것은 CDC가 맡는다.
-- **Inbox(받는 쪽)**: CDC와 Kafka는 **최소 한 번** 전달이다 — 같은 이벤트가 두 번 올 수 있다. 받는 쪽은 처리한 이벤트를 기록해 두 번 처리하지 않는다.
+앱은 Kafka로 직접 보내지 않는다 — 이벤트는 업무 저장과 같은 트랜잭션에서 `outbox_events`에 쓰고, 커밋된 행은 CDC가 Kafka로 옮긴다(D-06, [cdc.md](cdc.md)). 전달은 최소 한 번이라 받는 쪽은 inbox로 두 번 처리하지 않는다(「받는 쪽 — Inbox」).
 
 ## 흐름
 
@@ -77,7 +69,7 @@ AI 서버로 가는 요청 이벤트의 inbox는 **AI 서버가 맡는다.** run
 ### 정해진 것
 
 - **같은 이벤트가 다시 온다고 전제한다** — CDC 재시작, 컨슈머 리밸런스, 오프셋 커밋 전 장애 모두 같은 이벤트를 다시 준다.
-  - 프로듀서 중복 방지(`enable.idempotence`)를 켜도 마찬가지다 — 그것은 프로듀서가 한 번 붙어 있는 동안의 재전송만 막는다. 위 경우는 막지 못한다.
+  - 프로듀서 중복 방지(`enable.idempotence`)를 켜도 마찬가지다([kafka.md](kafka.md) 「보내는 쪽은 중복 방지를 켠다」).
 - **running-service 전체가 컨슈머 그룹 하나로 받는다** — ALB 뒤 인스턴스가 여럿이어도 이벤트 하나는 한 인스턴스만 처리한다. 처리 결과는 DB에만 쓰고 인스턴스 메모리에 두지 않는다 — 어느 인스턴스가 받아도 같다.
 - **처리하지 못하면 오프셋을 커밋하지 않는다** — 다시 받아 처리한다.
 - **inbox와 상태 규칙은 둘 다 둔다** — 막는 것이 다르다.
@@ -112,8 +104,23 @@ AI 서버로 가는 요청 이벤트의 inbox는 **AI 서버가 맡는다.** run
 
 - **다시 받을지는 원인 예외의 SQLState로 가른다** — 같은 DB 끊김도 나는 자리(트랜잭션 시작·쿼리·커밋)마다 감싸는 예외 타입이 달라 타입으로는 빠짐없이 고를 수 없다. 원인 체인에서 `SQLException`을 찾아 `08`(연결)·`40`(데드락·직렬화)·`57`(DB 재시작·관리자 종료·문장 취소)·`55P03`(잠금 대기 초과)이면 다시 받는다. SQLState 없이 오는 커넥션 풀 대기 초과는 `SQLTransientException`·`SQLRecoverableException` 타입으로 본다(`KafkaConsumerConfig`).
 - **넘긴 메시지는 되살릴 수 있다** — 로그에 토픽·파티션·오프셋·key가 남고, 메시지는 토픽에 7일 남는다. inbox에 기록되지 않아 다시 넣으면 처리된다.
-- **약점** — 우리 코드 버그로 실패해도 넘어간다. ERROR 로그(`[공통] Kafka 메시지 처리 건너뜀`)로 드러나고, 건너뜀을 감지하는 알람은 모니터링에서 따로 둔다.
+- **약점** — 우리 코드 버그로 실패해도 넘어간다. ERROR 로그(`[공통] Kafka 메시지 처리 건너뜀`)로 드러나고, 건너뜀 알람은 러닝 결과 이벤트를 받기 전에 만든다(D-51, 아래 「정하지 않은 것」 2).
 - 계약 위반은 inbox에 넣지 않는다 — 처리하지 않은 메시지다. 원문은 로그로 찾는다(본문 전체가 아니라 토픽·파티션·오프셋·key).
+- **세션 inbox는 방 확정 · 탈퇴 정리 요청을 건너뛰지 않는다** — `정함 (12-02, D-105)`. 이 둘은 다시 오지 않는 사실이다 — 방 확정 하나가 빠지면 그 방은 세션에 없어 대기 · 예약 · 결과가 모두 없고 메인 자리도 풀리지 않는다. 그래서 위 표의 두 줄(계약 위반 · 그 밖의 예외)이 세션 방 확정에서는 이렇게 바뀐다.
+
+  | 경우 | 세션 방 확정 (`{env}.running-room.confirmed`) | 세션 사용자 변경 (`{env}.user.changed`) |
+  |---|---|---|
+  | 잠깐 생긴 DB 문제 | 위와 같다 — 다시 받는다 | 위와 같다 |
+  | 계약 위반 | 리스너가 예외로 올린다(`RoomConfirmedMessageMapper`) → 보관 표에 남기고 넘긴다 | 건너뛴다(ERROR) — 다음 방 확정이 새 값을 싣는다(D-97) |
+  | 그 밖의 예외(도메인 규칙 위반 포함) | 보관 표에 남기고 넘긴다 | 건너뛴다(ERROR) |
+
+  - 보관 표는 러닝 DB `inbox_archived_events`([erd.md](../erd.md) 「7. 러닝 DB」) — 메시지 위치(토픽 · 파티션 · 오프셋)가 PK라 헤더 `id`가 없는 메시지도 남는다. Kafka 오류 처리기(`KafkaConsumerConfig`)가 넘기기 직전에 새 트랜잭션으로 쓴다. 로그는 `[공통] Kafka 메시지 보관 후 건너뜀`.
+  - **보관이 실패하면 넘기지 않는다** — 같은 메시지를 다시 받는다. DB가 끊긴 동안은 한 바퀴가 커넥션 대기(5초)만큼 걸린다.
+  - 보관 행이 하나라도 생기면 즉시 알람이다(D-101, [metrics-convention.md](../metrics-convention.md) 「알람」). 탈퇴 정리 요청은 받는 길을 만들 때 같은 표에 남긴다.
+- **메인 결과 받기(`{env}.running-room.result`)도 건너뛰지 않는다** — `정함 (12-08, D-110)`. 결과 하나가 빠지면 그 참가자의 기록 · 자리 · 쿨다운이 메인에 없다. 세션 방 확정과 같은 규칙으로, 메인 DB에 같은 모양의 보관 표 `inbox_archived_events`([erd.md](../erd.md))를 두고 계약 위반 · 그 밖의 예외를 남긴 뒤 넘긴다. 무엇을 넘기는지는 [api-spec.md](../api-spec.md) 14-3 · 14-4와 D-111. 음악 완료 토픽은 지금처럼 건너뛴다.
+  - Redis 연결 끊김 · 타임아웃 · LOADING · BUSY(쿨다운 걸기)도 잠깐 생긴 문제로 보고 다시 받는다 — 쿨다운을 자리 풀기 전 같은 트랜잭션에서 걸기 때문이다. 그 밖의 Redis 오류(스크립트 오류 등)는 보관한다(D-111 · D-112).
+  - inbox에는 결과 본문 전체가 아니라 요약을 남긴다 — 구간 배열 때문에 한 건이 1 MB에 닿을 수 있다(erd `inbox_events`).
+  - 리스너는 전용 설정 `kafka.consumer.running-result.enabled`(기본 꺼짐)와 `kafka.consumer.enabled`가 모두 켜져야 뜬다 — 토픽 · 권한과 D-92 「켜기 전에 갖출 것」이 갖춰지기 전에는 켜지 않는다([../operations/maintenance-checklist.md](../operations/maintenance-checklist.md)).
 
 ### 테이블
 
@@ -142,27 +149,29 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 | CA 인증서가 컨테이너에 읽기 전용으로 마운트된다 | — | ✅ 배포 워크플로 | ✅ 시작 템플릿 버전 8 — 배포로 뜬 새 인스턴스 |
 | AI 서버가 보낸 완료 이벤트(헤더 `id` = `inference_id`)가 반영된다 | — | AI 서버 반영 뒤 | AI 서버 반영 뒤 |
 
-- **11-23 실제 왕복(로컬 앱 → test DB·test 토픽)** — 9-2 → 아웃박스 → Debezium → AI 서버 수신까지 됐다(AI가 카드 ID·사진 ID를 그대로 돌려보냈다). AI의 완료 이벤트는 헤더 이름이 `id`가 아니라 `inference_id`여서 받는 쪽이 「헤더 id 없음」으로 건너뛰는 상태이고, AI 음악 엔드포인트가 없어 결과도 `FAILED`(`INVOKE`)였다. 두 가지를 AI 쪽에 전했다 — 고쳐지면 위 표 마지막 줄을 같은 방법으로 확인한다.
+- **11-23 실제 왕복(로컬 앱 → test DB·test 토픽)** — 9-2 → 아웃박스 → Debezium → AI 서버 수신까지 됐다(AI가 카드 ID·사진 ID를 그대로 돌려보냈다). AI의 완료 이벤트는 헤더 이름이 `id`가 아니라 `inference_id`여서 받는 쪽이 '헤더 `id` 없음'으로 건너뛰는 상태이고, AI 음악 엔드포인트가 없어 결과도 `FAILED`(`INVOKE`)였다. AI 쪽이 두 가지를 고치면([ai-server/README.md](ai-server/README.md) 「기다리는 것」 1–2) 위 표 마지막 줄을 같은 방법으로 확인한다.
 - 로컬 검증에 쓴 메시지는 확인 뒤 `kafka-delete-records`로 지웠다([kafka.md](kafka.md) 「지금 설정 때문에 지켜야 할 것」).
 
 ### 정하지 않은 것
 
-1. **처리하지 못한 메시지를 따로 모을지(DLT)** — 지금은 ERROR 로그를 남기고 건너뛴다. 모으려면 토픽·ACL이 더 필요하다.
-2. **계약 위반·건너뜀 알람** — ERROR로 남기고 건너뛴 경우를 메트릭으로 세어 알람을 건다(모니터링).
+1. ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **세션 받는 쪽은 정했다 → D-105** (러닝 DB 보관 표 `inbox_archived_events`, 위 「처리할 수 없는 메시지」). 메인이 받는 결과도 정했다 → D-110 (메인 DB 같은 모양 보관 표). **정했다 → D-51** ([decisions.md](decisions.md) — 러닝 결과 이벤트를 받기 전에 만든다): 처리하지 못한 메시지를 따로 모은다. DLT 토픽으로 정하면 앱이 DLT에 쓰는 것이 「보내는 쪽 — 아웃박스」 '앱은 Kafka로 직접 보내지 않는다'의 하나뿐인 예외가 된다(보관 테이블이면 예외가 없다). 보관 테이블로 정했다(D-105 · D-110) — DLT 토픽은 쓰지 않는다. 음악 완료 토픽은 위 「처리할 수 없는 메시지」대로 건너뛴다.
+2. ~~계약 위반·건너뜀 알람~~ — **정했다 → D-51 · 만들었다 → D-114 (12-08)**: 건너뛰거나 따로 모은 메시지를 메트릭으로 세어 알람을 건다([metrics-convention.md](../metrics-convention.md) `runiverse.kafka.messages` · 「알람」 — 메인 · 세션 모두). 러닝 DB와 메인 사본의 대조는 M3로 옮겼다([running-session-service/consistency.md](running-session-service/consistency.md) 「대조」).
 3. **inbox 행 보관 기간·지난 행 정리** — 아웃박스와 함께 정한다.
 
 ## 지금 있는 이벤트
 
 | 토픽 (`{env}.` 생략) | 방향 | 쓰는 곳 | 코드 | 받는 쪽 중복 거르기 |
 |---|---|---|---|---|
-| `record-card.music.requested` | running-service → AI | 9-2 작성 확정, 9-3 수정(바로 반영·9-2 수정 확정), 9-6 다시 만들기 | `RecordCardDraftSaver`·`RecordCardEditor`·`RetryRecordCardMusicHandler` → `RequestRecordCardMusicPort` → `RecordCardMusicOutboxAdapter` | AI 서버 inbox — 헤더 `id` (제안, AI 서버와 확인 전) |
+| `record-card.music.requested` | running-service → AI | 9-2 작성 확정, 9-3 수정(바로 반영·9-2 수정 확정), 9-6 다시 만들기 | `RecordCardDraftSaver`·`RecordCardEditor`·`RetryRecordCardMusicHandler` → `RequestRecordCardMusicPort` → `RecordCardMusicOutboxAdapter` | AI 서버 inbox — 헤더 `id` — 제안 (D-09), AI 서버와 확인 전 |
 | `record-card.music.generated` | AI → running-service | AI 서버가 음악을 만든 뒤 | `RecordCardMusicGeneratedListener` → `RecordCardMusicGeneratedMessageMapper`(검사·Command 변환) → `CompleteRecordCardMusicUsecase` → `CompleteRecordCardMusicHandler`(`RecordInboxEventPort` → `InboxEventAdapter`) | running-service inbox — 헤더 `id`(= `inference_id`) + 상태 규칙 |
+| `running-room.confirmed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-1) | `RoomConfirmedListener` → `RoomConfirmedMessageMapper` → `ConfirmRunningRoomUsecase` → `ConfirmRunningRoomHandler`(inbox → `RunningRoom.confirm` → 없을 때만 넣기 → 예약) | 세션 inbox — 헤더 `id` + 방 번호 '없을 때만 넣기'. 처리 못 하면 보관(D-105) |
+| `user.changed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-2) | `UserChangedListener` → `UserChangedMessageMapper` → `ChangePlayerProfileUsecase` → `ChangePlayerProfileHandler`(inbox → 진행 중 참가의 프로필 사본) | 세션 inbox — 헤더 `id`. 처리 못 하면 건너뜀 |
 
 ## 로컬 가짜 AI (음악 완료)
 
 로컬은 Debezium·Kafka·AI 서버가 없어 음악이 계속 `GENERATING`이다. 그 자리만 가짜로 바꾼다 — 포트·usecase·Handler·도메인은 그대로다.
 
-```
+```text
 9-2 → LocalAiMusicAdapter(@Primary) ─┬→ RecordCardMusicOutboxAdapter (outbox는 운영과 같이 쓴다)
                                       └→ 커밋 뒤 5초 → 성공 완료 메시지(9-5 형식 ConsumerRecord)를 Spring 이벤트로 발행
                                            → LocalRecordCardMusicGeneratedListener → Mapper → usecase(inbox·음악 저장)
@@ -184,7 +193,7 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 - [ ] erd `outbox_events`의 CHECK를 넓힌다 — `ck_outbox_event_topic`, 새 대상이면 `ck_outbox_event_aggregate_type`과 `AggregateType`. **test·prod DB의 CHECK도 손으로 함께**(각 환경 토픽만)
 - [ ] Kafka에 토픽을 만들고 권한을 준다 ([kafka.md](kafka.md))
 - [ ] CDC 설정이 바뀌는지 확인한다 ([cdc.md](cdc.md))
-- [ ] 테스트 — 아래 "테스트"의 세 층
+- [ ] 테스트 — 아래 「테스트」의 세 층
 
 **받는 쪽**
 
@@ -203,4 +212,4 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 | 단위 (받는 쪽) | 중복은 아무것도 바꾸지 않는가, 결과에 있고 `GENERATING`인 음악만 바꾸는가 | `CompleteRecordCardMusicHandlerTest` · `RecordCardMusicUpdateTest` |
 | 단위 (받는 쪽) | 처음이면 1줄, 다시 오면 0줄로 판정하는가 / 접속 값이 없으면 기동을 막고, 잠깐 생긴 DB 문제(감싼 모양과 상관없이 SQLState로)만 다시 받고 나머지는 건너뛰는가 | `InboxEventAdapterTest` · `KafkaConsumerConfigTest` |
 
-- **테스트가 통과해도 검증되지 않는 것** — CDC가 실제로 발행하는지, 헤더·key·토픽이 컬럼대로 나가는지, 배포 DB의 CHECK, 리스너가 실제 브로커에서 받는지와 `ON CONFLICT` SQL. E2E 스택에는 Kafka·Debezium이 없다 — 직접 확인하는 항목은 [cdc.md](cdc.md) 「검증」(보내는 쪽)과 위 「받는 쪽」 「검증」.
+- **테스트가 통과해도 검증되지 않는 것** — CDC가 실제로 발행하는지, 헤더·key·토픽이 컬럼대로 나가는지, 배포 DB의 CHECK, 리스너가 실제 브로커에서 받는지와 `ON CONFLICT` SQL. E2E 스택에는 Kafka·Debezium이 없다 — 직접 확인하는 항목은 [cdc.md](cdc.md) 「검증 — 테스트가 못 보는 것」(보내는 쪽)과 위 「받는 쪽 — Inbox」 「검증 — 테스트가 못 보는 것」.

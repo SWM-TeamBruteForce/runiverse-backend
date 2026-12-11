@@ -14,6 +14,8 @@ public enum MatchErrorCode implements ErrorCode {
     MATCH_SLOT_CLOSED("MATCH_SLOT_CLOSED", "이미 모집이 마감된 시간대입니다."),
     // 러닝이 시작된 뒤에는 이 버튼을 쓰지 않는다 — 종료는 WS RUNNING_FINISH가 맡는다
     MATCH_ALREADY_STARTED("MATCH_ALREADY_STARTED", "이미 시작된 러닝은 취소할 수 없습니다."),
+    // 러닝 세션 서버가 맡은 방(엔진 스위치 SESSION으로 확정)은 메인에서 나가지 않는다 — 나가기는 세션이 받는다(M3)
+    MATCH_LEAVE_UNAVAILABLE("MATCH_LEAVE_UNAVAILABLE", "지금은 이 방에서 나갈 수 없습니다."),
     // 방 채널을 구독하지 못해 스트림을 열 수 없다 — SSE 연결이라 본문 없이 503으로만 나간다
     MATCH_STREAM_UNAVAILABLE("MATCH_STREAM_UNAVAILABLE", "일시적인 오류로 방 정보를 받을 수 없습니다."),
     // 선택지(시각·거리)가 운영값이라 Request DTO가 못 보고 유스케이스가 본다 —

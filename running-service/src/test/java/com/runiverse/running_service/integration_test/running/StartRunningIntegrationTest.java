@@ -17,6 +17,7 @@ import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatu
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,9 @@ public class StartRunningIntegrationTest extends IntegrationTestSupport {
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         handler = new StartRunningHandler(
                 runningStore,     // LockRunningPlayerPort

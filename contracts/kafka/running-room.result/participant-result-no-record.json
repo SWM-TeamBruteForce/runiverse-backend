@@ -1,0 +1,17 @@
+{
+  "topic": "running-room.result",
+  "key": "125",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36a4" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "PARTICIPANT_RESULT",
+    "running_room_id": 125,
+    "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+    "running_player_id": 302,
+    "end_reason": "NO_SHOW",
+    "final_status": "MATCHED_LEFT_PENALTY",
+    "cooldown_until": "2026-12-01T21:20:00+09:00",
+    "record": null,
+    "room": { "status": "IN_PROGRESS", "closed_at": null }
+  }
+}

@@ -6,9 +6,12 @@ import com.runiverse.running_service.application.running.command.solo.OpenSoloRo
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomHandler;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomResult;
 import com.runiverse.running_service.application.running.exception.AlreadyRunningException;
+import com.runiverse.running_service.application.running.port.out.RoomConfirmed;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingCommand;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingHandler;
 import com.runiverse.running_service.application.user.exception.OnboardingNotCompletedException;
+import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
@@ -16,6 +19,10 @@ import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
+import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
+import com.runiverse.running_service.integration_test.fake.InMemoryRoomConfirmedEvents;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,6 +45,8 @@ public class OpenSoloRoomIntegrationTest extends IntegrationTestSupport {
     private SignUpHandler signUpHandler;
     private CompleteOnboardingHandler completeOnboardingHandler;
     private OpenSoloRoomHandler handler;
+    private FakeRunningEngineSwitch engineSwitch;
+    private InMemoryRoomConfirmedEvents roomConfirmedEvents;
 
     @BeforeEach
     void setUp() {
@@ -48,11 +57,18 @@ public class OpenSoloRoomIntegrationTest extends IntegrationTestSupport {
                 onboardingStore,  // CheckNicknameDuplicatePort
                 onboardingStore   // SaveOnboardingPort
         );
+        engineSwitch = new FakeRunningEngineSwitch();
+        roomConfirmedEvents = new InMemoryRoomConfirmedEvents();
         handler = new OpenSoloRoomHandler(
                 runningStore,     // ExistsActiveRunningPlayerPort
                 onboardingStore,  // LoadUserAvgPacePort — 페이스 출처가 user_onboardings다
                 runningStore,     // CreateRunningPlayerPort
-                runningStore      // CreateRunningRoomPort
+                runningStore,     // CreateRunningRoomPort
+                RoomConfirmedPublishers.of(engineSwitch,
+                        onboardingStore,                                          // LoadUserWeightPort
+                        new InMemoryPlayerProfileStore(userStore, onboardingStore),
+                        roomConfirmedEvents),
+                        anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
     }
 
@@ -104,6 +120,41 @@ public class OpenSoloRoomIntegrationTest extends IntegrationTestSupport {
 
         RunningPlayerId playerId = room.getSessions().get(0).getRunningPlayerId();
         assertThat(runningStore.findPlayer(playerId.value())).isPresent();
+    }
+
+    @Test
+    @DisplayName("엔진 스위치가 SESSION이면 만든 방을 온보딩 몸무게 · 닉네임과 함께 방 확정으로 쓴다")
+    void publishesRoomConfirmedWhenSession() {
+        // given
+        engineSwitch.switchTo(RunningEngine.SESSION);
+        UUID userId = onboardedUser();
+
+        // when
+        OpenSoloRoomResult result = handler.handle(new OpenSoloRoomCommand(userId));
+
+        // then -> 세션은 메인이 매긴 방 · 신청 번호를 그대로 키로 쓴다
+        assertThat(roomConfirmedEvents.events()).hasSize(1);
+        RoomConfirmed confirmed = roomConfirmedEvents.events().getFirst();
+        RunningRoom room = runningStore.findRoom(result.runningRoomId()).orElseThrow();
+        assertThat(confirmed.runningRoomId().value()).isEqualTo(result.runningRoomId());
+        assertThat(confirmed.roomType()).isEqualTo(RunningRoomType.SOLO);
+        assertThat(confirmed.startAt()).isEqualTo(room.getStartAt());
+        assertThat(confirmed.players()).containsExactly(new RoomConfirmed.Player(
+                new UserId(userId), room.getSessions().getFirst().getRunningPlayerId(),
+                new BigDecimal("70.0"), NICKNAME, null));
+    }
+
+    @Test
+    @DisplayName("엔진 스위치가 LEGACY(운영 기본값)면 방 확정을 쓰지 않는다")
+    void skipsRoomConfirmedWhenLegacy() {
+        // given
+        UUID userId = onboardedUser();
+
+        // when
+        handler.handle(new OpenSoloRoomCommand(userId));
+
+        // then
+        assertThat(roomConfirmedEvents.events()).isEmpty();
     }
 
     @Test

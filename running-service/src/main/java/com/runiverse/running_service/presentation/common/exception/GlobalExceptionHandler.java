@@ -285,6 +285,9 @@ public class GlobalExceptionHandler {
                  NICKNAME_ALREADY_EXISTS,
                  PASSWORD_NOT_SET -> HttpStatus.CONFLICT;
             case ACCOUNT_DELETION_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case ACCOUNT_DELETION_IN_PROGRESS -> HttpStatus.FORBIDDEN;
+            // Kafka 처리에서만 난다 — REST로 올 일이 없어 내부 오류로 둔다
+            case ACCOUNT_CLEANUP_NOT_APPLICABLE -> HttpStatus.INTERNAL_SERVER_ERROR;
             // 계정 존재 여부를 숨기려고 노출하지 않는다 — ErrorExposurePolicy에서도 제외돼 500으로 응답한다
             case USER_NOT_FOUND -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
@@ -328,6 +331,8 @@ public class GlobalExceptionHandler {
                  RUNNING_TRACK_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             // WS 전용이라 이 경로로 나갈 일이 없다 — 검증 실패 계열이라 400에 둔다
             case PAUSE_SEGMENT_DECREASED -> HttpStatus.BAD_REQUEST;
+            // Kafka 결과 반영 전용이라 이 경로로 나갈 일이 없다 — 나가더라도 서버 사정이라 500으로 가린다(노출 목록에 넣지 않는다)
+            case RUNNING_RESULT_NOT_APPLICABLE -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }
 
@@ -337,7 +342,8 @@ public class GlobalExceptionHandler {
             case MATCH_ALREADY_IN_PROGRESS,
                  MATCH_COOLDOWN,
                  MATCH_SLOT_CLOSED,
-                 MATCH_ALREADY_STARTED -> HttpStatus.CONFLICT;
+                 MATCH_ALREADY_STARTED,
+                 MATCH_LEAVE_UNAVAILABLE -> HttpStatus.CONFLICT;
             // 스트림 연결 전용이라 컨트롤러가 본문 없이 직접 답한다 — 이 경로로 나갈 일이 없다
             case MATCH_STREAM_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };

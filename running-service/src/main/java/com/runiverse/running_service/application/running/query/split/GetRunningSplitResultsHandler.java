@@ -4,6 +4,7 @@ import com.runiverse.running_service.application.common.port.out.LoadPlayerProfi
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
 import com.runiverse.running_service.application.running.common.PolylineDecoder;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
 import com.runiverse.running_service.application.running.port.in.GetRunningSplitResultsUsecase;
@@ -18,11 +19,13 @@ import com.runiverse.running_service.application.running.port.out.RunningSplitRo
 import com.runiverse.running_service.application.user.port.out.GenerateViewUrlPort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
+import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,6 +49,7 @@ public class GetRunningSplitResultsHandler implements GetRunningSplitResultsUsec
     private final LoadRunningSplitsPort loadRunningSplitsPort;
     private final LoadPlayerProfilesPort loadPlayerProfilesPort;
     private final GenerateViewUrlPort generateViewUrlPort;
+    private final SessionRoomStartPolicy sessionRoomStartPolicy;
     private final RunningFinishProperties properties;
 
     @Override
@@ -53,11 +57,14 @@ public class GetRunningSplitResultsHandler implements GetRunningSplitResultsUsec
         RunningRoomId roomId = new RunningRoomId(query.runningRoomId());
         UserId viewerId = new UserId(query.viewerId());
         // 1. 없는 방과 남의 방을 나눈다 — 러닝 결과 조회와 같은 순서다
-        loadRunningRoomPort.loadById(roomId).orElseThrow(RunningResultNotFoundException::new);
+        RunningRoom room = loadRunningRoomPort.loadById(roomId).orElseThrow(RunningResultNotFoundException::new);
+        // 세션이 맡은 방은 결과가 오기 전 참가자가 JOINED로 남는다 — 시작한 방이면 달리는 중으로 본다(D-92 · D-136)
+        boolean startedOnSession = sessionRoomStartPolicy.hasStarted(
+                room.getStatus(), room.getStartAt(), LocalDateTime.now());
 
         List<RunningResultPlayer> roomPlayers = loadRunningResultPlayersPort.loadPlayers(roomId)
                 .stream()
-                .filter(player -> player.status().hasStartedRunning())
+                .filter(player -> hasStarted(player.status(), startedOnSession))
                 .toList();
         if (roomPlayers.stream().noneMatch(player -> player.userId().equals(query.viewerId()))) {
             throw new NotRoomPlayerException();
@@ -96,6 +103,10 @@ public class GetRunningSplitResultsHandler implements GetRunningSplitResultsUsec
                         .map(player -> toPlayer(player, profiles, query.viewerId()))
                         .toList(),
                 toSplits(splitRows, decoded, query.viewerId()));
+    }
+
+    private static boolean hasStarted(RunningPlayerStatus status, boolean startedOnSession) {
+        return status.hasStartedRunning() || (startedOnSession && status == RunningPlayerStatus.JOINED);
     }
 
     // splitNumber가 곧 같은 거리 구간이다 — 그걸로 묶으면 그대로 참가자 비교표가 된다.

@@ -5,6 +5,9 @@ import com.runiverse.running_service.application.auth.command.signup.SignUpHandl
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.running.command.finish.FinishRunningHandler;
 import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishRunningRoomHandler;
+import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishProperties;
+import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishRunnerDispatcher;
+import com.runiverse.running_service.application.running.command.forcefinish.ForceFinishSteps;
 import com.runiverse.running_service.application.running.command.forcefinish.RunningForceFinishExecutor;
 import com.runiverse.running_service.application.running.command.forcefinish.RunningForceFinishListener;
 import com.runiverse.running_service.application.running.command.forcefinish.RunningForceFinishRequestedEvent;
@@ -14,6 +17,8 @@ import com.runiverse.running_service.application.running.command.location.Update
 import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.common.RunningFinisher;
+import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
+import com.runiverse.running_service.application.running.common.RunningFinishSteps;
 import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.scheduling.command.run.RunScheduledJobCommand;
 import com.runiverse.running_service.application.scheduling.command.run.RunScheduledJobHandler;
@@ -85,6 +90,9 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
             LocalTime.of(18, 0), LocalTime.of(22, 0), Duration.ofMinutes(60), List.of(3_000, 5_000, 10_000));
     private static final RunningFinishProperties FINISH_PROPERTIES = new RunningFinishProperties(
             0.8, 10, 100, 60, 3.0, RUNNING_COOLDOWN);
+    // 고정 시각(TRACK_START)의 방이라 운영 값(7시간)이면 이미 포기 기간이다 — 포기는 따로 본다
+    private static final ForceFinishProperties FORCE_FINISH_PROPERTIES = new ForceFinishProperties(
+            Duration.ofMinutes(1), Duration.ofDays(3_650));
 
     private InMemoryScheduledJobStore scheduledJobStore;
     private SignUpHandler signUpHandler;
@@ -92,6 +100,7 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
     private UpdateRunningLocationHandler updateRunningLocationHandler;
     private ScheduleJobHandler scheduleJobHandler;
     private RunScheduledJobHandler runScheduledJobHandler;
+    private FinishRunningHandler finishRunningHandler;
     // 제재가 실제로 걸렸는지 보려면 발급 자체를 잡아야 한다 — 근거(status)와 별개 축이다
     private Map<UUID, Duration> cooldowns;
     private List<RunningForceFinishRequestedEvent> forceFinishRequests;
@@ -110,34 +119,31 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 onboardingStore   // SaveOnboardingPort
         );
         RunningFinisher runningFinisher = new RunningFinisher(
-                runningStore,       // LockRunningRoomPort
-                runningStore,       // LockRunningPlayerPort
-                runningTrackStore,  // LoadRunningTrackPort
-                onboardingStore,    // LoadUserWeightPort
-                weatherProvider,    // LoadWeatherPort
-                gpsTrackUploader,   // SaveGpsTrackPort
-                runningRecordStore, // CreateRunningRecordPort
-                runningStore,       // UpdateRunningPlayerPort
-                runningTrackStore,  // DeleteRunningTrackPort
-                runningStore,       // ExistsRunningPlayerPort
-                runningStore,       // UpdateRunningRoomPort
-                this::recordCooldown, // StartMatchCooldownPort
-                runningRecordStore, // ExistsRunningRecordPort
-                runningRecordStore, // LoadRecentRunningPacesPort
-                onboardingStore,    // UpdateUserAvgPacePort
-                new LiveRunningStatusChanger( // LiveRunningStatusChanger
-                        liveRunningStatusStore, runningDistanceStore, runningProgressPublisher),
-                newRunningComboArchiver(), // RunningComboArchiver
-                runningComboStore,  // MarkRunningComboFinishedPort
-                event -> {          // ApplicationEventPublisher — 커밋 뒤 전달은 테스트가 직접 한다
-                    if (event instanceof RunningForceFinishRequestedEvent request) {
-                        forceFinishRequests.add(request);
-                    }
-                },
-                FINISH_PROPERTIES,  // RunningFinishProperties
-                DEFAULT_PROPERTIES, // TrackFilterProperties
-                new RunningMetricAdapter(new SimpleMeterRegistry()) // RecordRunningMetricPort
-        );
+                finishLeaseStore, // FinishLeasePort
+                new RunningFinishSteps(
+                        runningStore, // LockRunningRoomPort
+                        runningStore, // LockRunningPlayerPort
+                        runningTrackStore, // LoadRunningTrackPort
+                        onboardingStore, // LoadUserWeightPort
+                        runningRecordStore, // CreateRunningRecordPort
+                        runningStore, // UpdateRunningPlayerPort
+                        runningTrackStore, // DeleteRunningTrackPort
+                        runningStore, // ExistsRunningPlayerPort
+                        runningStore, // UpdateRunningRoomPort
+                        this::recordCooldown, // StartMatchCooldownPort
+                        runningRecordStore, // ExistsRunningRecordPort
+                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
+                        new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
+                        newRunningComboArchiver(), // RunningComboArchiver
+                        runningComboStore, // MarkRunningComboFinishedPort
+                        event -> { if (event instanceof RunningForceFinishRequestedEvent request) { forceFinishRequests.add(request); } }, // ApplicationEventPublisher
+                        FINISH_PROPERTIES, // RunningFinishProperties
+                        DEFAULT_PROPERTIES, // TrackFilterProperties
+                        new RunningMetricAdapter(new SimpleMeterRegistry())), // RecordRunningMetricPort
+                gpsTrackUploader, // SaveGpsTrackPort
+                weatherProvider, // LoadWeatherPort
+                FINISH_PROPERTIES, // RunningFinishProperties
+                new RunningMetricAdapter(new SimpleMeterRegistry()));
         updateRunningLocationHandler = new UpdateRunningLocationHandler(
                 runningTrackStore,       // AppendRunningTrackPort
                 runningDistanceStore,    // LoadRunningDistancePort
@@ -149,28 +155,129 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 new UpdateRunningFinishJudge(runningFinisher),
                 DEFAULT_PROPERTIES
         );
-        FinishRunningHandler finishRunningHandler = new FinishRunningHandler(runningFinisher);
-        ForceFinishRunningRoomHandler forceFinishRunningRoomHandler =
-                new ForceFinishRunningRoomHandler(
-                        runningStore,         // LockRunningPlayerPort
-                        runningStore,         // LockRunningRoomPort
-                        runningStore,         // LoadRunningRoomPort
-                        runningStore,         // LoadRoomPlayerPort
-                        runningStore,         // UpdateRunningRoomPort
-                        runningStore,         // UpdateRunningPlayerPort
-                        this::recordCooldown, // StartMatchCooldownPort
-                        runningRecordStore,   // ExistsRunningRecordPort
-                        finishRunningHandler, // FinishRunningUsecase
-                        MATCH_PROPERTIES,
-                        newRunningComboArchiver()
-                );
-        forceFinishListener = new RunningForceFinishListener(forceFinishRunningRoomHandler);
-        runScheduledJobHandler = new RunScheduledJobHandler(
-                scheduledJobStore, scheduledJobStore,
-                List.of(new RunningForceFinishExecutor(forceFinishRunningRoomHandler)));
+        finishRunningHandler = new FinishRunningHandler(runningFinisher);
+        wireForceFinish(FORCE_FINISH_PROPERTIES);
         // 타이머 등록과 전파는 이 테스트의 주제가 아니다 — 발화는 아래에서 직접 부른다
         scheduleJobHandler = new ScheduleJobHandler(scheduledJobStore, event -> {
         });
+    }
+
+    // 다시 걸기 기간만 바꿔 다시 엮는다 — 포기 분기는 기간이 지난 방에서만 탄다
+    private void wireForceFinish(ForceFinishProperties forceFinishProperties) {
+        ForceFinishRunningRoomHandler forceFinishRunningRoomHandler =
+                new ForceFinishRunningRoomHandler(
+                        runningStore,         // LoadRunningRoomPort
+                        runningStore,         // LoadRoomPlayerPort
+                        new ForceFinishSteps(
+                                runningStore,         // LockRunningPlayerPort
+                                runningStore,         // LockRunningRoomPort
+                                runningStore,         // LoadRoomPlayerPort
+                                runningStore,         // UpdateRunningRoomPort
+                                runningStore,         // UpdateRunningPlayerPort
+                                this::recordCooldown, // StartMatchCooldownPort
+                                runningRecordStore,   // ExistsRunningRecordPort
+                                MATCH_PROPERTIES,
+                                newRunningComboArchiver(),
+                                // 메모리 저장소에는 영속성 컨텍스트가 없다 — 비울 것이 없다
+                                () -> {
+                                }), // ClearPersistenceContextPort
+                        // 워커는 그 자리에서 돈다 — 스레드를 띄우면 단언 시점에 끝났는지 알 수 없다
+                        new ForceFinishRunnerDispatcher(Runnable::run, finishRunningHandler),
+                        MATCH_PROPERTIES,
+                        forceFinishProperties
+                );
+        forceFinishListener = new RunningForceFinishListener(forceFinishRunningRoomHandler);
+        runScheduledJobHandler = new RunScheduledJobHandler(
+                scheduledJobStore, scheduledJobStore, scheduledJobStore, event -> {
+                },
+                List.of(new RunningForceFinishExecutor(forceFinishRunningRoomHandler)));
+    }
+
+    @Test
+    @DisplayName("다시 걸기 기간이 지나 처음 깬 알람도 러너를 한 번은 끝내고, 다시 걸지는 않는다")
+    void finishesRunnerOnceWhenFirstAlarmIsPastRetryWindow() {
+        // given -> 서버가 모두 오래 내려가 있다 켜졌다. 시작 + 6시간 + 7시간이 지났고 트랙은 보관 기간이 지나 없다
+        wireForceFinish(new ForceFinishProperties(Duration.ofMinutes(1), Duration.ofHours(7)));
+        UUID runner = onboardedUser("runner@runiverse.com", "러너킴");
+        long roomId = givenStartedMatchRoom(Duration.ofHours(14), runner);
+        startWithoutTrack(runner, roomId);
+        schedule(roomId);
+
+        // when -> 부팅 복구가 지난 예약을 바로 깨운다
+        fire(roomId);
+
+        // then -> 상태만 확정돼 다음 신청이 막히지 않는다. 한 번도 넘기지 않고 포기하면 앱을 열어 직접 끝낼 때까지 RUNNING이다
+        assertThat(storedPlayer(roomId, runner).isActive()).isFalse();
+        assertThat(storedRoom(roomId).getStatus().isTerminal()).isTrue();
+        assertThat(runningRecordStore.size()).isZero();
+        // 다시 걸지 않는다 — 1분마다 영원히 돌지 않는다
+        assertThat(storedJob(roomId).isSent()).isTrue();
+        assertThat(scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("뛰던 사람이 있었으면 예약을 1분 뒤로 다시 걸고, 다음 알람이 다 끝난 것을 보고 완료로 적는다 (D-83)")
+    void reschedulesThenCompletesOnNextAlarm() {
+        // given
+        UUID runner = onboardedUser("runner@runiverse.com", "러너킴");
+        UUID noShow = onboardedUser("noshow@runiverse.com", "안온사람");
+        long roomId = givenStartedMatchRoom(runner, noShow);
+        runFor(runner, roomId, RUNNING_POINTS);
+        schedule(roomId);
+
+        // when -> 첫 알람: 미출석 이탈 + 러너는 워커가 끝낸다
+        fire(roomId);
+
+        // then -> 워커가 끝냈는지 알람은 모른다 — 첫 알람은 실행 이력으로 남고 1분 뒤 시각의 새 예약이 생긴다
+        assertThat(storedRoom(roomId).getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        List<ScheduledJob> jobs = scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId);
+        assertThat(jobs).hasSize(2);
+        assertThat(jobs.get(0).isSent()).isTrue();
+        assertThat(jobs.get(1).isSent()).isFalse();
+        assertThat(jobs.get(1).getExecuteAt()).isAfter(LocalDateTime.now());
+        assertThat(jobs.get(1).getScheduledJobId()).isNotEqualTo(jobs.get(0).getScheduledJobId());
+
+        // when -> 1분 뒤 알람
+        makeDue(roomId);
+        fire(roomId);
+
+        // then -> 다 끝난 것을 보고 완료로 적는다. 더 걸지 않고, 기록은 하나다
+        assertThat(storedJob(roomId).isSent()).isTrue();
+        assertThat(scheduledJobStore.findAllBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId)).hasSize(2);
+        assertThat(runningRecordStore.size()).isOne();
+    }
+
+    @Test
+    @DisplayName("러너가 직접 끝내는 중이면 그 러너만 남기고, 다음 알람이 끝낸다")
+    void leavesRunnerFinishingThemselvesToNextAlarm() {
+        // given -> 6시간 정각에 러너가 직접 종료를 눌러 끝내기 임대를 쥐고 봉인 중이다
+        UUID runner = onboardedUser("runner@runiverse.com", "러너킴");
+        UUID noShow = onboardedUser("noshow@runiverse.com", "안온사람");
+        long roomId = givenStartedMatchRoom(runner, noShow);
+        runFor(runner, roomId, RUNNING_POINTS);
+        schedule(roomId);
+        finishLeaseStore.hold(roomId, new UserId(runner));
+
+        // when
+        fire(roomId);
+
+        // then -> 방 전체가 되돌아가지 않는다 — 미출석 처리는 남고 러너만 그대로다
+        assertThat(storedPlayer(roomId, noShow).getStatus())
+                .isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+        assertThat(storedPlayer(roomId, runner).getStatus()).isEqualTo(RunningPlayerStatus.RUNNING);
+        assertThat(storedJob(roomId).isSent()).isFalse();
+
+        // when -> 본인 종료가 실패해 임대를 놓았고, 1분 뒤 알람이 다시 넘긴다
+        finishLeaseStore.release(roomId, new UserId(runner), "held-by-other");
+        makeDue(roomId);
+        fire(roomId);
+        makeDue(roomId);
+        fire(roomId);
+
+        // then
+        assertThat(storedPlayer(roomId, runner).isActive()).isFalse();
+        assertThat(storedRoom(roomId).getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
+        assertThat(storedJob(roomId).isSent()).isTrue();
     }
 
     @Test
@@ -404,7 +511,11 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
     // 강제 종료가 도는 시점의 방 — 시작 스케줄러가 이미 STARTED로 올려두었고
     // 시작 시각은 유예만큼 지나 있다. 붙은 사람만 RUNNING이다
     private long givenStartedMatchRoom(UUID... members) {
-        LocalDateTime startAt = LocalDateTime.now().minus(FORCE_FINISH_OFFSET);
+        return givenStartedMatchRoom(FORCE_FINISH_OFFSET, members);
+    }
+
+    private long givenStartedMatchRoom(Duration startedAgo, UUID... members) {
+        LocalDateTime startAt = LocalDateTime.now().minus(startedAgo);
         List<SessionDraft> sessions = new ArrayList<>();
         for (UUID member : members) {
             RunningPlayer saved = runningStore.create(RunningPlayer.builder()
@@ -444,6 +555,13 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 new UpdateRunningLocationCommand(userId, roomId, TARGET_DISTANCE, points));
     }
 
+    // 붙어서 뛰었지만 트랙은 보관 기간이 지나 사라졌다
+    private void startWithoutTrack(UUID userId, long roomId) {
+        RunningPlayer player = storedPlayer(roomId, userId);
+        player.start();
+        runningStore.update(player);
+    }
+
     private void schedule(long roomId) {
         scheduleJobHandler.schedule(ScheduledJobType.RUNNING_FORCE_FINISH, roomId,
                 storedRoom(roomId).getStartAt().plus(FORCE_FINISH_OFFSET));
@@ -456,6 +574,16 @@ public class ForceFinishRunningIntegrationTest extends IntegrationTestSupport {
                 .orElseThrow();
         runScheduledJobHandler.handle(new RunScheduledJobCommand(
                 job.getScheduledJobId().map(ScheduledJobId::value).orElseThrow()));
+    }
+
+    private ScheduledJob storedJob(long roomId) {
+        return scheduledJobStore.findBy(ScheduledJobType.RUNNING_FORCE_FINISH, roomId).orElseThrow();
+    }
+
+    // 1분을 기다리지 않는다 — 다시 건 새 예약의 시각을 지난 것으로 돌려 다음 알람을 흉내 낸다
+    private void makeDue(long roomId) {
+        scheduledJobStore.moveExecuteAt(storedJob(roomId).getScheduledJobId().orElseThrow(),
+                LocalDateTime.now().minusSeconds(1));
     }
 
     private RunningRoom storedRoom(long roomId) {

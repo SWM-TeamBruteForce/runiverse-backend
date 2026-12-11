@@ -8,6 +8,7 @@ import com.runiverse.running_service.infrastructure.kafka.KafkaNamingProperties;
 import com.runiverse.running_service.infrastructure.kafka.KafkaNamingProperties.Env;
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaEntity;
 import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventJpaEntity.AggregateType;
+import com.runiverse.running_service.infrastructure.kafka.outbox.OutboxEventWriter;
 import com.runiverse.running_service.infrastructure.kafka.outbox.RecordCardMusicOutboxAdapter;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -48,7 +49,7 @@ class RecordCardMusicOutboxAdapterTest {
         // 운영은 DefaultTimeZoneInitializer가 APP_TIME_ZONE(Asia/Seoul)으로 맞춘다 — 테스트 JVM 시간대에 기대지 않는다
         original = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
-        adapter = new RecordCardMusicOutboxAdapter(entityManager, new KafkaNamingProperties(Env.TEST));
+        adapter = new RecordCardMusicOutboxAdapter(new OutboxEventWriter(entityManager, new KafkaNamingProperties(Env.TEST)));
     }
 
     @AfterEach

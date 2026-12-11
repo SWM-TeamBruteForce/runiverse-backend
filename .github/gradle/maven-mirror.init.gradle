@@ -1,0 +1,16 @@
+// CI 러너는 IP를 함께 써서 Maven Central이 429(요청이 너무 많음)로 거절한다 — 같은 내용을 담은 구글 미러를 먼저 본다.
+// 미러에 없으면 각 프로젝트에 적힌 저장소로 넘어간다
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+	settings.pluginManagement.repositories {
+		maven { url = mirror }
+		gradlePluginPortal()
+	}
+}
+
+allprojects {
+	repositories {
+		maven { url = mirror }
+	}
+}

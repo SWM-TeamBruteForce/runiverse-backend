@@ -4,6 +4,11 @@ services:
     image: postgres:16
     env_file:
       - .env.test
+    # 메인 아웃박스를 CDC로 읽는다 — logical이 아니면 Debezium이 붙지 못한다
+    command: ["postgres", "-c", "wal_level=logical"]
+    # 개발할 때 호스트에서 붙는다 — 호스트에 깔린 Postgres(5432)와 겹치지 않게
+    ports:
+      - "15432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready --username=runiverse --dbname=runiverse_e2e"]
       interval: 5s # 5초마다 검사
@@ -16,6 +21,9 @@ services:
       - .env.test
     # 서버에 비밀번호를 걸어야 앱의 AUTH가 통한다
     command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    # 개발용 — 호스트 Redis(6379)와 겹치지 않게
+    ports:
+      - "16379:6379"
     healthcheck:
       # redis-cli는 에러 응답에도 0을 반환할 수 있어 PONG을 직접 확인한다
       test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
@@ -61,6 +69,30 @@ services:
     container_name: runiverse-e2e-app
     env_file:
       - .env.test
+    # 세션의 러닝 결과를 받는다(D-110) — 세션 끝내기가 아웃박스 · 러닝 DB 커넥터로 보내고, 일부 테스트는 계약 픽스처를 브로커에 직접 넣는다.
+    # 로컬 브로커는 평문이라 계정 · CA가 없다(메인도 평문이면 그 검사를 건너뛴다). environment가 env_file보다 먼저다.
+    # 세션의 탈퇴 정리 완료(14-6)도 받아 계정을 지운다(D-125). 두 번째 인스턴스도 이 설정을 물려받아 같은 그룹으로 나눠 받는다.
+    # 음악 완료 구독도 함께 켜진다 — AI 서버가 없어 그 토픽에는 아무것도 오지 않는다
+    # 옛 엔진 구성(E2E_ENGINE=LEGACY)은 운영 기본값처럼 결과 · 정리 완료 구독을 끈다 — run-e2e.sh가 false를 넣는다
+    environment: &main-kafka
+      KAFKA_CONSUMER_ENABLED: "true"
+      KAFKA_CONSUMER_RUNNING_RESULT_ENABLED: ${E2E_MAIN_SESSION_LISTENERS:-true}
+      KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED: ${E2E_MAIN_SESSION_LISTENERS:-true}
+      # 탈퇴 정리 다시 보내기(D-127)를 E2E 시간 안에 보게 기준 · 주기를 줄인다 — 두 번째 인스턴스도 같이 돈다
+      ACCOUNT_DELETION_CLEANUP_RETRY_BASE: 5s
+      ACCOUNT_DELETION_CLEANUP_RETRY_INTERVAL: 1s
+      # 밀린 예약 다시 돌리기(D-128) — 주기는 줄이고 기준은 늘린다. 기동 복구를 보는 다중 인스턴스 테스트(F3)가
+      # 1분 전으로 돌린 예약을 재시작 동안 다시 돌리기가 먼저 집지 않게 하고, 다시 돌리기 테스트는 10분 전으로 돌린다
+      SCHEDULING_REDRIVE_INTERVAL: 1s
+      SCHEDULING_REDRIVE_GRACE: 5m
+      # 메인 커넥터 heartbeat 나이 게이지(D-129) — E2E는 CDC가 붙어 있어 켠다. 주기를 줄여 테스트가 기다리지 않게 한다
+      CDC_HEARTBEAT_MONITOR_ENABLED: "true"
+      CDC_HEARTBEAT_MONITOR_INTERVAL: 1s
+      # 대조 창(D-131) — 막 끝낸 기록도 세고 1초마다 센다. 세션도 같은 값이어야 견줄 수 있다
+      RECONCILE_GRACE: 0s
+      RECONCILE_INTERVAL: 1s
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
     depends_on:
       postgres:
         condition: service_healthy
@@ -68,5 +100,235 @@ services:
         condition: service_healthy
       localstack:
         condition: service_healthy
+      # 구독하는 토픽이 없으면 기동 때 멈춘다(missing-topics-fatal)
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "8080:8080"
+
+  # 두 번째 인스턴스 — 로드 밸런서 뒤 다중 인스턴스(MultiInstanceE2eTest)를 흉내 낸다. 기본 실행에는 뜨지 않는다.
+  # run-e2e.sh가 E2E_MULTI_INSTANCE=true일 때 첫 인스턴스가 스키마를 만든 뒤에 띄운다(--profile multi)
+  app2:
+    profiles: ["multi"]
+    image: ${E2E_IMAGE:-runiverse-backend:e2e}
+    container_name: runiverse-e2e-app2
+    env_file:
+      - .env.test
+    environment:
+      <<: *main-kafka
+      # 스키마는 첫 인스턴스가 만든다 — 둘이 같이 고치면 DDL이 서로 부딪힌다
+      JPA_DDL: none
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8080"
+
+  # 러닝 세션 서버 — M2는 Kafka로 방 확정 · 사용자 변경만 받는다(WS는 아직 프록시가 메인으로 보낸다).
+  # 소스가 아니라 이미지로 받는다 — 세션을 다른 저장소로 옮긴 뒤(M6)에는 그 저장소가 올린 이미지를 쓴다
+  session:
+    image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
+    container_name: runiverse-e2e-session
+    # 메인과 같은 JWT 비밀값 · 시간대 · 로그 위치를 쓴다 — 메인이 발급한 토큰이 통과해야 한다
+    env_file:
+      - .env.test
+    # DB 값 이름은 메인과 같다(DATABASE_*) — .env.test의 메인 DB 값을 세션만 러닝 DB로 덮어쓴다.
+    # environment가 env_file보다 먼저다
+    environment: &session-env
+      DATABASE_URL: jdbc:postgresql://running-db:5432/${RUNNING_DB_NAME}
+      DATABASE_USERNAME: ${RUNNING_DB_USERNAME}
+      DATABASE_PASSWORD: ${RUNNING_DB_PASSWORD}
+      # 메인의 방 확정 · 사용자 변경을 받는다.
+      # 로컬 브로커는 평문이라 계정 · CA가 없다(세션은 평문이면 그 검사를 건너뛴다)
+      KAFKA_CONSUMER_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+      # Redis 값 이름도 메인과 같다 — .env.test의 메인 Redis 값을 세션 Redis로 덮어쓴다
+      REDIS_HOST: session-redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD}
+      # 대조 창(D-131) — 메인과 같은 값이어야 견줄 수 있다
+      RECONCILE_GRACE: 0s
+      RECONCILE_INTERVAL: 1s
+      # 러닝 DB 커넥터 heartbeat 나이 게이지(D-134) — E2E는 러닝 DB 커넥터가 붙어 있어 켠다. 주기를 줄여 테스트가 기다리지 않게 한다
+      CDC_HEARTBEAT_MONITOR_ENABLED: "true"
+      CDC_HEARTBEAT_MONITOR_INTERVAL: 1s
+    depends_on:
+      running-db:
+        condition: service_healthy
+      session-redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "8090:8090"
+
+  # 두 번째 세션 — 다른 인스턴스로 다시 붙기(SUPERSEDE 방 채널)를 본다(E2E_MULTI_INSTANCE=true).
+  # 첫 세션이 스키마를 만든 뒤 run-e2e.sh가 띄운다
+  session2:
+    profiles: ["multi"]
+    image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
+    container_name: runiverse-e2e-session2
+    env_file:
+      - .env.test
+    environment:
+      <<: *session-env
+      # 스키마 · 추가 SQL은 첫 세션 몫이다 — create-drop이면 이 인스턴스가 내려갈 때 표를 지운다
+      JPA_DDL: none
+      SQL_INIT_MODE: never
+      # 방 확정은 첫 세션이 받는다 — 같은 그룹에 늦게 붙어 재배정이 일어나면 다른 E2E의 방 확정이 밀린다
+      KAFKA_CONSUMER_ENABLED: "false"
+    depends_on:
+      running-db:
+        condition: service_healthy
+      session-redis:
+        condition: service_healthy
+    ports:
+      - "8091:8090"
+
+  # 경로 프록시 — 운영 ALB의 경로 규칙을 흉내 낸다. E2E는 이 주소(8000)로 두 앱을 함께 시험한다
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: runiverse-e2e-proxy
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+    # nginx는 기동할 때 upstream 이름을 푼다 — 두 앱 컨테이너가 먼저 있어야 한다
+    depends_on:
+      - app
+      - session
+    ports:
+      - "8000:80"
+
+  # 옛 엔진 구성의 경로 프록시 — 지금 운영 ALB처럼 러닝 WS도 메인으로 보낸다. 세션이 없어도 뜬다.
+  # E2E_ENGINE=LEGACY일 때 run-e2e.sh가 이름으로 띄운다 — 기본 실행에는 뜨지 않는다
+  proxy-legacy:
+    profiles: ["legacy"]
+    image: nginx:1.27-alpine
+    container_name: runiverse-e2e-proxy-legacy
+    volumes:
+      - ./proxy/nginx-legacy.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    ports:
+      - "8000:80"
+
+  # ── 러닝 세션 분리 인프라 — 러닝 DB · 세션 Redis · Kafka · Connect는 기본으로 뜬다(메인 방 확정 → 세션을 E2E가 본다).
+  #    값은 .env.test — compose가 --env-file로 읽는다
+
+  # 러닝 DB — 세션 앱의 DB(D-24). 세션이 기동하며 JPA로 표를 만든다. 아웃박스 · 하트비트 · CDC 허락 목록도 세션 앱이 만든다(D-103)
+  running-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${RUNNING_DB_NAME}
+      POSTGRES_USER: ${RUNNING_DB_USERNAME}
+      POSTGRES_PASSWORD: ${RUNNING_DB_PASSWORD}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "15433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # 세션 Redis — 메인 Redis와 따로(D-49)
+  session-redis:
+    image: redis:7
+    env_file:
+      - .env.test
+    command: ["sh", "-c", "redis-server --requirepass \"$$SESSION_REDIS_PASSWORD\""]
+    ports:
+      - "16380:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$SESSION_REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Kafka — 브로커 1대(KRaft), 로컬 전용이라 평문 · 계정 없음. test 서버와 같은 4.1.2
+  kafka:
+    image: apache/kafka:4.1.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # 안(컨테이너끼리)은 kafka:9092, 밖(개발할 때 호스트 앱)은 localhost:19092
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # test · 운영은 토픽을 미리 만든다. 로컬은 처음 쓸 때 만든다
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
+    ports:
+      - "19092:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  # 두 앱이 구독하는 토픽을 미리 만들고 끝난다 — 토픽이 없으면 기동 때 멈춘다(missing-topics-fatal).
+  # 세션: 방 확정 · 사용자 변경 · 탈퇴 정리 요청 / 메인: 러닝 결과 · 음악 완료 · 탈퇴 정리 완료. test · 운영도 토픽을 미리 만든다(docs/msa/kafka.md)
+  kafka-init:
+    image: apache/kafka:4.1.2
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        for topic in test.running-room.confirmed test.user.changed
+        test.running-room.result test.record-card.music.generated test.account-cleanup.requested
+        test.account-cleanup.completed; do
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic "$$topic" --partitions 3 --replication-factor 1 || exit 1;
+        done
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Kafka Connect + Debezium — 메인 · 러닝 아웃박스를 Kafka로. test 서버와 같은 3.7.1.Final
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    env_file:
+      - .env.test            # 커넥터의 ${env:…}가 여기서 풀린다 — JSON에 비밀값을 적지 않는다
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: e2e-connect
+      CONFIG_STORAGE_TOPIC: e2e.connect.configs
+      OFFSET_STORAGE_TOPIC: e2e.connect.offsets
+      STATUS_STORAGE_TOPIC: e2e.connect.status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    # 러닝 DB는 기다리지 않는다 — 커넥터는 앱이 뜬 뒤에 등록하고, 옛 엔진 구성에는 러닝 DB가 없다
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # 커넥터 둘을 등록하고 끝난다 — e2e_test/kafka/register-connectors.sh.
+  # 커넥터는 아웃박스 표가 있어야 붙는데 표는 두 앱이 기동하며 만든다 — 그래서 up에 넣지 않고 run-e2e.sh가 앱이 뜬 뒤 부른다
+  connect-init:
+    profiles: ["cdc"]
+    image: curlimages/curl:8.11.1
+    volumes:
+      - ./kafka/connectors:/connectors:ro
+      - ./kafka/register-connectors.sh:/register-connectors.sh:ro
+    # 등록할 커넥터 — 옛 엔진 구성은 메인 것만(run-e2e.sh가 CONNECTORS를 넘긴다)
+    environment:
+      CONNECTORS: ${E2E_CONNECTORS:-main-outbox running-outbox}
+    entrypoint: ["sh", "/register-connectors.sh"]
+    depends_on:
+      - connect

@@ -1,5 +1,7 @@
 package com.runiverse.running_service.unit_test.match.application;
 
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.match.command.apply.ApplyMatchCommand;
@@ -108,6 +110,8 @@ class ApplyMatchHandlerTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private CheckAccountDeletingPort checkAccountDeletingPort;
 
     private ApplyMatchHandler applyMatchHandler;
 
@@ -121,7 +125,8 @@ class ApplyMatchHandlerTest {
         applyMatchHandler = new ApplyMatchHandler(
                 matchCooldownPort, existsActiveApplicationPort, loadUserAvgPacePort,
                 createMatchApplicationPort, matchRoomAssigner,
-                matchSlotPolicy, roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
+                matchSlotPolicy, roomInfoAssembler, roomChatPresenceWriter, eventPublisher,
+                checkAccountDeletingPort);
     }
 
     @Test
@@ -271,6 +276,20 @@ class ApplyMatchHandlerTest {
         // Redis 키 하나로 끝나야 한다 — DB는 건드리지 않는다
         verifyNoInteractions(existsActiveApplicationPort, loadUserAvgPacePort,
                 createMatchApplicationPort, matchRoomAssigner);
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 신청하지 못한다")
+    void rejectsWhileAccountDeleting() {
+        // given -> 다른 기기의 access 토큰은 아직 살아 있다(D-125)
+        given(matchCooldownPort.until(new UserId(USER_ID))).willReturn(Optional.empty());
+        given(checkAccountDeletingPort.isDeleting(new UserId(USER_ID))).willReturn(true);
+        ApplyMatchCommand command = command(slotAfter(Duration.ofHours(2)));
+
+        // when & then
+        assertThatThrownBy(() -> applyMatchHandler.handle(command))
+                .isInstanceOf(AccountDeletionInProgressException.class);
+        verifyNoInteractions(existsActiveApplicationPort, createMatchApplicationPort, matchRoomAssigner);
     }
 
     @Test

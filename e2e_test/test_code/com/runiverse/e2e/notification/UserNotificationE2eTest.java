@@ -109,7 +109,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
                     "FRIEND_REQUESTED|" + host.userId() + "|false",
                     "RUNNING_INVITED|" + host.userId() + "|false",
                     "RUNNING_INVITED|" + host.userId() + "|false");
-            assertThat(querySql("""
+            assertThat(queryMainDb("""
                     SELECT DISTINCT payload ->> 'running_room_id'
                     FROM user_notifications
                     WHERE user_id = '%s' AND type = 'RUNNING_INVITED';
@@ -241,7 +241,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
         for (TestUser requester : requesters) {
             assertThat(post(friendRequestPath(me), null, requester.accessToken()).status()).isEqualTo(201);
         }
-        executeSql("""
+        executeMainDb("""
                 UPDATE user_notifications SET created_at = created_at - INTERVAL '31 days'
                 WHERE user_id = '%s' AND payload ->> 'request_user_id' = '%s';
                 UPDATE user_notifications SET payload = '{"unknown": 1}'
@@ -277,7 +277,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
         assertThat(listed.objects("items")).extracting(item -> item.get("isRead")).containsOnly(true);
         assertThat(get("/users/me/notifications", first.accessToken()).number("unreadCount")).isEqualTo(1);
         // 벌크 갱신이 @UpdateTimestamp를 거치지 않아도 갱신 시각이 바뀌었다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT count(*) FROM user_notifications
                 WHERE user_id = '%s' AND updated_at <= created_at;
                 """.formatted(me.userId()))).containsExactly("0");
@@ -298,7 +298,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
 
         try {
             assertThat(invite(host, roomId, me).status()).isEqualTo(204);
-            executeSql("""
+            executeMainDb("""
                     UPDATE user_notifications SET created_at = created_at - INTERVAL '31 days'
                     WHERE user_id = '%s' AND type = 'FRIEND_ACCEPTED';
                     """.formatted(me.userId()));
@@ -336,7 +336,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
             assertThat(receivedRowCountsOf(friend)).containsExactly("2|1");
 
             // when
-            assertThat(delete("/users/me", friend.accessToken()).status()).isEqualTo(204);
+            deleteAccountAndAwait(friend);
 
             // then -> 이 DB는 엔티티로 만든 스키마라 엔티티에 적은 CASCADE가 확인된다
             assertThat(receivedRowCountsOf(friend)).containsExactly("0|0");
@@ -354,7 +354,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
         assertThat(post(friendRequestPath(target), null, requester.accessToken()).status()).isEqualTo(201);
 
         // when
-        assertThat(delete("/users/me", requester.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(requester);
 
         // then -> 관계 행은 탈퇴로 지워져 관계는 싣지 않는다
         Response listed = get("/users/me/notifications", target.accessToken());
@@ -481,7 +481,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
 
     // 종류|일으킨 사람|읽음 — 종류마다 키가 달라 아는 키를 차례로 본다
     private List<String> notificationsOf(TestUser user) {
-        return querySql("""
+        return queryMainDb("""
                 SELECT type
                        || '|' || coalesce(payload ->> 'request_user_id', payload ->> 'accept_user_id')
                        || '|' || is_read
@@ -501,7 +501,7 @@ class UserNotificationE2eTest extends E2eTestSupport {
 
     // 받은 알림 수|받은 초대 행 수
     private List<String> receivedRowCountsOf(TestUser user) {
-        return querySql("""
+        return queryMainDb("""
                 SELECT (SELECT count(*) FROM user_notifications WHERE user_id = '%s')
                        || '|' || (SELECT count(*) FROM running_room_invitations WHERE invitee_id = '%s');
                 """.formatted(user.userId(), user.userId()));

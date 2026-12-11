@@ -1,7 +1,9 @@
 package com.runiverse.e2e.user;
 
 import com.runiverse.e2e.E2eTestSupport;
+import com.runiverse.e2e.LegacyEngineOnly;
 import com.runiverse.e2e.RunningWebSocket;
+import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +88,8 @@ class UserAccountE2eTest extends E2eTestSupport {
         assertThat(reused.text("code")).isEqualTo("TOKEN_BLOCKED");
         assertThat(post("/auth/refresh",
                 Map.of("refreshToken", loggedIn.text("refreshToken"))).status()).isEqualTo(401);
+        // 토큰은 접수 때 막히고, 계정은 세션의 정리 완료를 받아 지워진다
+        awaitAccountDeleted(user);
         assertThat(post("/auth/login",
                 Map.of("email", user.email(), "password", user.password())).status()).isEqualTo(401);
         // 프로필 요약과 사진 조회는 탈퇴자를 없는 사용자로 본다
@@ -99,8 +103,30 @@ class UserAccountE2eTest extends E2eTestSupport {
     }
 
     @Test
+    @SessionEngineOnly
     @DisplayName("진행 중인 솔로 러닝이 있어도 탈퇴는 막히지 않는다")
     void accountIsDeletedDuringSoloRoom() {
+        // given -> 방을 열어 활성 신청이 남아 있다. 방이 세션에 닿은 뒤에 탈퇴한다 — 닿기 전이면 세션이 정리할 참가가
+        // 없다고 답해 메인이 삭제를 미루고, 다시 보내기(D-125)가 풀어 준다
+        TestUser user = signUpAndOnboard();
+        openSoloRoomOnSession(user);
+
+        // when
+        Response deleted = delete("/users/me", user.accessToken());
+
+        // then
+        assertThat(deleted.status()).isEqualTo(204);
+        awaitAccountDeleted(user);
+        assertThat(post("/auth/login",
+                Map.of("email", user.email(), "password", user.password())).status()).isEqualTo(401);
+    }
+
+    // ---------- 옛 엔진 구성(지금 운영) — 메인이 러닝을 정리하고 요청 안에서 계정을 지운다 ----------
+
+    @Test
+    @LegacyEngineOnly
+    @DisplayName("[옛 엔진] 진행 중인 솔로 러닝이 있어도 탈퇴는 막히지 않는다")
+    void accountIsDeletedDuringSoloRoomOnLegacyEngine() {
         // given -> 방을 열어 활성 신청이 남아 있다
         TestUser user = signUpAndOnboard();
         assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status())
@@ -111,18 +137,20 @@ class UserAccountE2eTest extends E2eTestSupport {
 
         // then
         assertThat(deleted.status()).isEqualTo(204);
+        awaitAccountDeleted(user);
         assertThat(post("/auth/login",
                 Map.of("email", user.email(), "password", user.password())).status()).isEqualTo(401);
     }
 
     @Test
-    @DisplayName("러닝 중에 탈퇴해도 받은 좌표까지로 러닝을 정리하고 탈퇴된다")
+    @LegacyEngineOnly
+    @DisplayName("[옛 엔진] 러닝 중에 탈퇴해도 받은 좌표까지로 러닝을 정리하고 탈퇴된다")
     void accountIsDeletedWhileRunning() {
         // given -> 러닝을 시작하고 좌표를 보냈다
         TestUser user = signUpAndOnboard();
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
                 .number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             socket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", List.of(point(0), point(1))));
@@ -137,12 +165,14 @@ class UserAccountE2eTest extends E2eTestSupport {
 
         // then
         assertThat(deleted.status()).isEqualTo(204);
+        awaitAccountDeleted(user);
         assertThat(post("/auth/login",
                 Map.of("email", user.email(), "password", user.password())).status()).isEqualTo(401);
     }
 
     @Test
-    @DisplayName("평균 페이스를 다시 낼 만큼 기록이 쌓인 사람이 러닝 중에 탈퇴해도 기록을 확정하고 탈퇴된다")
+    @LegacyEngineOnly
+    @DisplayName("[옛 엔진] 평균 페이스를 다시 낼 만큼 기록이 쌓인 사람이 러닝 중에 탈퇴해도 기록을 확정하고 탈퇴된다")
     void accountIsDeletedWhileRunningWithEnoughRecords() {
         // given -> 지난 기록 4건이 있어 이번 기록으로 평균 페이스 표본(5건)이 찬다
         TestUser user = signUpAndOnboard();
@@ -151,7 +181,7 @@ class UserAccountE2eTest extends E2eTestSupport {
                 .number("runningRoomId");
         // 기록으로 남으려면 100m·60초 이상이어야 한다 — 5m씩 2초 간격 61점이면 300m·120초다
         LocalDateTime trackStartAt = LocalDateTime.now(APP_ZONE).minusSeconds(122);
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             for (int from = 0; from < 61; from += 10) {
@@ -170,13 +200,13 @@ class UserAccountE2eTest extends E2eTestSupport {
 
         // then -> 이번 러닝까지 기록 5건이 남았다 — 평균 페이스를 다시 낼 표본이 찬 채로 탈퇴가 끝났다
         assertThat(deleted.status()).isEqualTo(204);
-        assertThat(querySql("SELECT COUNT(*) FROM running_records WHERE user_id = '"
+        assertThat(queryMainDb("SELECT COUNT(*) FROM running_records WHERE user_id = '"
                 + user.userId() + "'::uuid")).containsExactly("5");
     }
 
     // 지난 기록은 API로 쌓으려면 러닝을 건마다 끝까지 해야 해서 DB에 직접 넣는다. 날짜는 이번 러닝보다 앞선다
     private void seedPastRecords(TestUser user, int count) {
-        executeSql(String.format("""
+        executeMainDb(String.format("""
                 WITH rooms AS (
                     INSERT INTO running_rooms (type, status, start_at, close_at, target_distance, avg_pace,
                                                max_player_count, current_player_count, created_at, updated_at)

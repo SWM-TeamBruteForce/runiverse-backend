@@ -6,6 +6,7 @@ import com.runiverse.running_service.application.match.common.InviteStartPolicy;
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.match.common.RecruitmentClosePolicy;
 import com.runiverse.running_service.application.match.port.out.MatchCooldownPort;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
 import com.runiverse.running_service.application.running.query.status.GetUserStatusHandler;
@@ -13,6 +14,7 @@ import com.runiverse.running_service.application.running.query.status.GetUserSta
 import com.runiverse.running_service.application.running.query.status.GetUserStatusResult;
 import com.runiverse.running_service.application.running.query.status.UserRunningStatus;
 import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +63,8 @@ class GetUserStatusHandlerTest {
     void setUp() {
         handler = new GetUserStatusHandler(
                 loadUserStatusPort, matchCooldownPort,
-                new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES)));
+                new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES)),
+                new SessionRoomStartPolicy(() -> RunningEngine.SESSION));
         userId = UuidCreator.getTimeOrderedEpoch();
     }
 
@@ -117,6 +120,24 @@ class GetUserStatusHandlerTest {
         assertThat(result.runningRoomId()).isEqualTo(125L);
         assertThat(result.scheduledStartAt()).isEqualTo(START_AT);
         assertThat(result.targetDistanceMeters()).isEqualTo(5_000);
+    }
+
+    @Test
+    @DisplayName("세션이 맡은 방은 시작 시각이 지나면 방이 확정(MATCHED)에 머물러도 러닝 중이다(D-136)")
+    void sessionRoomPastStartIsRunning() {
+        // given
+        LocalDateTime startAt = LocalDateTime.now().minusMinutes(1);
+        given(loadUserStatusPort.loadStatus(any(UserId.class))).willReturn(Optional.of(
+                new UserStatusRow(125L, RunningRoomType.MATCH, RunningRoomStatus.MATCHED, startAt, 5_000)));
+        given(matchCooldownPort.until(any(UserId.class))).willReturn(Optional.empty());
+
+        // when
+        GetUserStatusResult result = handler.handle(new GetUserStatusQuery(userId));
+
+        // then -> 앱은 RUNNING이어야 러닝 화면으로 돌아가 다시 붙는다
+        assertThat(result.status()).isEqualTo(UserRunningStatus.RUNNING);
+        assertThat(result.runningRoomId()).isEqualTo(125L);
+        assertThat(result.scheduledStartAt()).isEqualTo(startAt);
     }
 
     @Test

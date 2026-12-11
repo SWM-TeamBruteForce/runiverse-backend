@@ -20,6 +20,15 @@ public class InMemoryMatchCooldownStore implements MatchCooldownPort {
         untils.put(userId.value(), LocalDateTime.now().plus(cooldown));
     }
 
+    // 어댑터의 스크립트처럼 더 늦은 해제 시각만 남긴다
+    @Override
+    public void extendUntil(UserId userId, LocalDateTime until) {
+        if (!until.isAfter(LocalDateTime.now())) {
+            return;
+        }
+        untils.merge(userId.value(), until, (current, next) -> next.isAfter(current) ? next : current);
+    }
+
     @Override
     public Optional<LocalDateTime> until(UserId userId) {
         return Optional.ofNullable(untils.get(userId.value()))

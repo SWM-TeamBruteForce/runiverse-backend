@@ -47,7 +47,8 @@ public class ChangePasswordIntegrationTest extends IntegrationTestSupport {
                 tokenProvider,      // GenerateTokenPort
                 tokenProvider,      // RefreshTokenHashPort
                 refreshTokenStore,  // SaveRefreshTokenHashPort
-                userDeviceStore     // DeactivateUserDevicesPort
+                userDeviceStore,    // DeactivateUserDevicesPort
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         changePasswordHandler = new ChangePasswordHandler(
                 userStore,       // LoadUserByIdPort

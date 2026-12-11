@@ -9,6 +9,7 @@ import com.runiverse.running_service.application.match.common.RoomChatPresenceWr
 import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.exception.ActiveMatchNotFoundException;
 import com.runiverse.running_service.application.match.exception.MatchAlreadyStartedException;
+import com.runiverse.running_service.application.match.exception.MatchLeaveUnavailableException;
 import com.runiverse.running_service.application.match.port.out.LockMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.LoadMatchPlayersPort;
 import com.runiverse.running_service.application.match.port.out.LoadMatchRoomPort;
@@ -20,7 +21,9 @@ import com.runiverse.running_service.application.match.port.out.MatchStreamEvent
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
+import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.metric.vo.Pace;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
@@ -104,6 +107,9 @@ class CancelMatchHandlerTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private LoadRunningEnginePort loadRunningEnginePort;
+
     private CancelMatchHandler cancelMatchHandler;
 
     @BeforeEach
@@ -114,7 +120,9 @@ class CancelMatchHandlerTest {
                 new MatchProperties(CLOSE_OFFSET, Duration.ofMinutes(5), READY_OFFSET, FORCE_FINISH_OFFSET,
                         PACE_TIE_TOLERANCE, COOLDOWN,
                         LocalTime.of(18, 0), LocalTime.of(22, 0), Duration.ofMinutes(30), List.of(3_000, 5_000, 10_000)),
-                roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
+                roomInfoAssembler, roomChatPresenceWriter, eventPublisher, loadRunningEnginePort);
+        // 기본은 옛 엔진(지금 운영값) — 확정 뒤 방을 쓰는 기존 케이스가 지금처럼 나간다. 세션 케이스는 각자 바꾼다
+        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.LEGACY);
     }
 
     @Test
@@ -363,6 +371,69 @@ class CancelMatchHandlerTest {
         verifyNoInteractions(loadMatchRoomPort, lockMatchRoomPort);
     }
 
+    @Test
+    @DisplayName("세션 엔진으로 확정된 방(MATCHED)은 나갈 수 없고 아무것도 바꾸지 않는다")
+    void cannotLeaveSessionConfirmedRoom() {
+        // given -> 메인이 먼저 끝내면 세션이 보낸 결과가 반영 4단계에서 멈춰 방이 닫히지 않는다
+        givenActiveMatch(confirmedRoom(RunningRoomType.MATCH, startAfter(Duration.ofMinutes(5)), 3, 4));
+        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
+
+        // when & then
+        assertThatThrownBy(() -> cancelMatchHandler.handle(new CancelMatchCommand(USER_ID)))
+                .isInstanceOf(MatchLeaveUnavailableException.class);
+        verifyNoInteractions(updateMatchApplicationPort, updateMatchRoomPort, matchCooldownPort,
+                roomChatPresenceWriter, eventPublisher, loadMatchPlayersPort);
+    }
+
+    @Test
+    @DisplayName("세션 엔진으로 확정된 혼자 달리기 방도 나갈 수 없다 — 만드는 순간 확정이다")
+    void cannotLeaveSessionSoloRoom() {
+        // given
+        givenActiveMatch(confirmedRoom(RunningRoomType.SOLO, startAfter(Duration.ofMinutes(1)), 1, 1));
+        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
+
+        // when & then
+        assertThatThrownBy(() -> cancelMatchHandler.handle(new CancelMatchCommand(USER_ID)))
+                .isInstanceOf(MatchLeaveUnavailableException.class);
+        verifyNoInteractions(updateMatchApplicationPort, updateMatchRoomPort);
+    }
+
+    @Test
+    @DisplayName("세션 엔진이어도 모집 중(MATCHING)인 방은 지금처럼 나간다 — 세션은 아직 이 방을 모른다")
+    void sessionEngineStillAllowsLeavingBeforeConfirm() {
+        // given
+        givenActiveMatch(room(startAfter(Duration.ofHours(2)), 3));
+        // 모집 중이면 스위치를 읽을 필요도 없다 — 읽든 안 읽든 결과가 같아야 해서 lenient다
+        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.SESSION);
+
+        // when
+        cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
+
+        // then
+        assertThat(leftPlayer().getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
+    }
+
+    @Test
+    @DisplayName("옛 엔진이면 확정된 방(MATCHED)도 지금처럼 나가고 제재한다")
+    void legacyEngineAllowsLeavingConfirmedRoom() {
+        // given
+        givenActiveMatch(confirmedRoom(RunningRoomType.MATCH, startAfter(Duration.ofMinutes(5)), 3, 4));
+        given(loadRunningEnginePort.load()).willReturn(RunningEngine.LEGACY);
+
+        // when
+        cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
+
+        // then
+        assertThat(leftPlayer().getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
+        verify(matchCooldownPort).start(new UserId(USER_ID), COOLDOWN);
+    }
+
+    // 모집이 끝나 MATCHED로 확정된 방 — 세션 엔진이면 이때 세션에 넘어갔다
+    private static RunningRoom confirmedRoom(RunningRoomType type, LocalDateTime startAt,
+                                             int currentPlayerCount, int maxPlayerCount) {
+        return matchRoom(type, RunningRoomStatus.MATCHED, startAt, currentPlayerCount, maxPlayerCount);
+    }
+
     private void givenActiveMatch(RunningRoom room) {
         given(lockMatchApplicationPort.lockActive(new UserId(USER_ID)))
                 .willReturn(Optional.of(player(RunningPlayerStatus.JOINED)));
@@ -416,6 +487,11 @@ class CancelMatchHandlerTest {
     // 나 말고 나머지 인원은 다른 유저의 세션으로 채운다 — 세션 키가 유저다
     private static RunningRoom matchRoom(RunningRoomType type, LocalDateTime startAt,
                                          int currentPlayerCount, int maxPlayerCount) {
+        return matchRoom(type, RunningRoomStatus.MATCHING, startAt, currentPlayerCount, maxPlayerCount);
+    }
+
+    private static RunningRoom matchRoom(RunningRoomType type, RunningRoomStatus status, LocalDateTime startAt,
+                                         int currentPlayerCount, int maxPlayerCount) {
         List<SessionDraft> sessions = new ArrayList<>();
         sessions.add(new SessionDraft(
                 new UserId(USER_ID), new RunningPlayerId(PLAYER_ID), 0, true));
@@ -427,7 +503,7 @@ class CancelMatchHandlerTest {
         return RunningRoom.builder()
                 .runningRoomId(ROOM_ID)
                 .type(type)
-                .status(RunningRoomStatus.MATCHING)
+                .status(status)
                 .startAt(startAt)
                 .targetDistance(TARGET_DISTANCE)
                 .avgPace(AVG_PACE)

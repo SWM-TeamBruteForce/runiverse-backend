@@ -32,7 +32,7 @@ class PushCampaignE2eTest extends E2eTestSupport {
                 chulsu.accessToken()).status()).isEqualTo(204);
         String title = "점검 안내 " + UUID.randomUUID();
         long campaignId = insertCampaign(title, "11월 20일 02시부터 30분간 점검해요");
-        executeSql(String.format("""
+        executeMainDb(String.format("""
                 INSERT INTO push_campaign_recipients (push_campaign_id, user_id, created_at)
                 SELECT %d, user_id, now() FROM users WHERE user_id IN ('%s', '%s')""",
                 campaignId, chulsu.userId(), younghee.userId()));
@@ -93,7 +93,7 @@ class PushCampaignE2eTest extends E2eTestSupport {
     }
 
     private long insertCampaign(String title, String body) {
-        List<String> rows = querySql(String.format("""
+        List<String> rows = queryMainDb(String.format("""
                 INSERT INTO push_campaigns (type, status, title, body, created_at)
                 VALUES ('NOTICE', 'DRAFT', '%s', '%s', now())
                 RETURNING push_campaign_id""", title, body));
@@ -105,13 +105,13 @@ class PushCampaignE2eTest extends E2eTestSupport {
     }
 
     private String statusOf(long campaignId) {
-        return querySql("SELECT status FROM push_campaigns WHERE push_campaign_id = " + campaignId).getFirst();
+        return queryMainDb("SELECT status FROM push_campaigns WHERE push_campaign_id = " + campaignId).getFirst();
     }
 
     // 푸시는 커밋 뒤 발송 스레드가 보내 응답보다 늦게 찍힌다
     private void awaitLog(String expected) {
         for (int attempt = 0; attempt < LOG_LOOKUP_RETRIES; attempt++) {
-            if (containerLogs().contains(expected)) {
+            if (mainContainerLogs().contains(expected)) {
                 return;
             }
             try {

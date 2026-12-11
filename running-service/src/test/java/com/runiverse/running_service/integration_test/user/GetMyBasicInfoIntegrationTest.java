@@ -19,6 +19,8 @@ import com.runiverse.running_service.application.user.query.basicinfo.GetMyBasic
 import com.runiverse.running_service.domain.user.vo.Provider;
 import com.runiverse.running_service.infrastructure.metrics.auth.AuthMetricAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
+import com.runiverse.running_service.integration_test.fake.InMemoryUserChangedEvents;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -67,7 +69,8 @@ public class GetMyBasicInfoIntegrationTest extends IntegrationTestSupport {
                 userDeviceStore,   // DeactivateUserDevicesPort
                 tokenProvider,     // GenerateTokenPort
                 tokenProvider,     // RefreshTokenHashPort
-                refreshTokenStore  // SaveRefreshTokenHashPort
+                refreshTokenStore, // SaveRefreshTokenHashPort
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         oauthLoginHandler = new OauthLoginHandler(
                 googleOauthClient, // LoadGoogleProfilePort
@@ -85,7 +88,10 @@ public class GetMyBasicInfoIntegrationTest extends IntegrationTestSupport {
         changeNicknameHandler = new ChangeNicknameHandler(
                 onboardingStore,  // LoadNicknamePort
                 onboardingStore,  // CheckNicknameDuplicatePort
-                onboardingStore   // UpdateNicknamePort
+                onboardingStore, // UpdateNicknamePort
+                userId -> { },  // LockUserPort — 한 스레드라 줄 세울 일이 없다
+                new InMemoryPlayerProfileStore(userStore, onboardingStore),  // LoadPlayerProfilesPort
+                new InMemoryUserChangedEvents()  // PublishUserChangedPort
         );
         getMyBasicInfoHandler = new GetMyBasicInfoHandler(
                 userStore,        // LoadUserByIdPort

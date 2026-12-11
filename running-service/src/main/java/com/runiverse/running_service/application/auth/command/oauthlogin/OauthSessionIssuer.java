@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.auth.command.oauthlogin;
 
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.runiverse.running_service.application.auth.port.out.GenerateTokenPort;
 import com.runiverse.running_service.application.auth.port.out.OauthProfile;
 import com.runiverse.running_service.application.auth.port.out.RefreshTokenHashPort;
@@ -21,11 +23,16 @@ public class OauthSessionIssuer {
     private final GenerateTokenPort generateTokenPort;
     private final RefreshTokenHashPort refreshTokenHashPort;
     private final SaveRefreshTokenHashPort saveRefreshTokenHashPort;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Transactional
     public OauthLoginResult issue(OauthProfile oauthProfile) {
         // 1. 조회 or 가입
         User user = oauthUserResolver.findOrRegister(oauthProfile);
+        // 탈퇴 처리 중이면 세션을 내주지 않는다(D-125) — 계정이 남아 있어 재가입도 여기서 기존 계정으로 잡혀 막힌다
+        if (checkAccountDeletingPort.isDeleting(user.getUserId())) {
+            throw new AccountDeletionInProgressException();
+        }
         // 2. 다른 기기에서 쓰던 세션이 이 로그인으로 끝난다 — 그 기기들로 푸시가 가지 않게 끈다
         deactivateUserDevicesPort.deactivateAll(user.getUserId());
         // 3. jwt 토큰 생성

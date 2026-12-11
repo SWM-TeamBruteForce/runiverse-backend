@@ -1,0 +1,31 @@
+{
+  "filter" : {
+    "pointCount" : 25,
+    "breakEdgeCount" : 0,
+    "summary" : {
+      "rawMeters" : 84.26486669106556,
+      "filteredMeters" : 84.26486669106556,
+      "accuracyDroppedCount" : 0,
+      "accuracyRemovedMeters" : 0.0,
+      "spikePointCount" : 0,
+      "jumpEdgeCount" : 0,
+      "spikeRemovedMeters" : 0.0,
+      "gapEdgeCount" : 0,
+      "gapAcceptedCount" : 0,
+      "gapRejectedCount" : 0,
+      "gapAcceptedMeters" : 0.0,
+      "gapRejectedMeters" : 0.0,
+      "maxGapEdgeMeters" : 0.0,
+      "maxGapEdgeSeconds" : 0.0,
+      "stopCount" : 0,
+      "stopSeconds" : 0.0,
+      "stopRemovedMeters" : 0.0,
+      "maxStopSeconds" : 0.0,
+      "maxStopDisplacementMeters" : 0.0,
+      "radiusClampedCount" : 0,
+      "pauseBoundaryCount" : 0,
+      "pauseRemovedMeters" : 0.0
+    }
+  },
+  "analysis" : null
+}

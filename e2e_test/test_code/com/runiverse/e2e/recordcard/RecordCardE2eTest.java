@@ -88,14 +88,14 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat(firstKey).contains("/" + recordCardId + "/");
 
         // 확정이 손으로 쓴 스키마가 아니라 앱이 만든 스키마 위에서도 제약을 지키며 들어갔는지 행으로 본다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT running_record_id, user_id, visibility, activity_type, memo, display_order,
                        base_music_status, coalesce(base_music_key, '-'), thumbnail_image_key
                 FROM record_cards WHERE record_card_id = '%s'
                 """.formatted(recordCardId)))
                 .containsExactly(String.join("|", String.valueOf(runningRecordId), user.userId(), "PUBLIC",
                         "DAILY", "한강 한 바퀴", "1", "GENERATING", "-", secondKey));
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT record_card_image_id, sort_order, image_key, coalesce(caption, '-'),
                        music_status, coalesce(music_key, '-')
                 FROM record_card_images WHERE record_card_id = '%s' ORDER BY sort_order
@@ -110,11 +110,11 @@ class RecordCardE2eTest extends E2eTestSupport {
         Response retried = post(completePath, Map.of(), user.accessToken());
         assertThat(retried.status()).isEqualTo(201);
         assertThat(retried.text("recordCardId")).isEqualTo(recordCardId);
-        assertThat(querySql("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
+        assertThat(queryMainDb("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
                 .containsExactly("1");
 
         // 카드와 같은 트랜잭션에서 음악 생성 요청이 아웃박스에 한 줄 남는다 — 재확정은 다시 쓰지 않는다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT aggregate_type, topic, payload->>'user_id', payload->>'memo', payload->>'activity_type',
                        jsonb_array_length(payload->'photos')
                 FROM outbox_events WHERE aggregate_id = '%s'
@@ -122,7 +122,7 @@ class RecordCardE2eTest extends E2eTestSupport {
                 .containsExactly(String.join("|", "RECORD_CARD", "test.record-card.music.requested", user.userId(),
                         "한강 한 바퀴", "DAILY", "2"));
         // 사진은 카드 순서대로, 설명이 없는 사진도 caption 키가 null로 남는다(jsonb로 저장돼도 키가 빠지지 않는다)
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT photo->>'record_card_image_id', photo->>'image_key', jsonb_typeof(photo->'caption')
                 FROM outbox_events, jsonb_array_elements(payload->'photos') WITH ORDINALITY AS p(photo, n)
                 WHERE aggregate_id = '%s' ORDER BY n
@@ -131,7 +131,7 @@ class RecordCardE2eTest extends E2eTestSupport {
                         String.join("|", (String) uploads.get(0).get("recordCardImageId"), firstKey, "string"),
                         String.join("|", (String) uploads.get(1).get("recordCardImageId"), secondKey, "null"));
         // 기록 요약은 running_records 값 그대로고, 시작 시각만 +09:00이 붙는다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT (s->>'total_distance')::int = r.total_distance, (s->>'total_duration')::int = r.total_duration,
                        (s->>'avg_pace')::int = r.avg_pace, s ? 'avg_cadence', s ? 'total_elevation_gain',
                        s->>'start_at' ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+09:00$'
@@ -172,7 +172,7 @@ class RecordCardE2eTest extends E2eTestSupport {
 
         // then - 합친 객체의 크기가 작성 요청과 같아 확정된다
         assertThat(completed.status()).isEqualTo(201);
-        assertThat(querySql("SELECT image_key FROM record_card_images WHERE record_card_id = '"
+        assertThat(queryMainDb("SELECT image_key FROM record_card_images WHERE record_card_id = '"
                 + completed.text("recordCardId") + "'"))
                 .containsExactly(key);
     }
@@ -190,7 +190,7 @@ class RecordCardE2eTest extends E2eTestSupport {
         String secondCardId = createCardWithoutImages(user, secondRecordId);
 
         // then - 썸네일은 사진이 없어 null이다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT record_card_id, display_order, coalesce(thumbnail_image_key, '-')
                 FROM record_cards WHERE user_id = '%s' ORDER BY display_order
                 """.formatted(user.userId())))
@@ -240,10 +240,10 @@ class RecordCardE2eTest extends E2eTestSupport {
                 assertThat(response.text("code")).isEqualTo("RECORD_CARD_DRAFT_IN_PROGRESS");
             }
         });
-        assertThat(querySql("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
+        assertThat(queryMainDb("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
                 .containsExactly("1");
         // 동시 확정이어도 음악 요청은 한 번이다
-        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE aggregate_id = '"
+        assertThat(queryMainDb("SELECT count(*) FROM outbox_events WHERE aggregate_id = '"
                 + created.get(0).text("recordCardId") + "'")).containsExactly("1");
     }
 
@@ -266,11 +266,11 @@ class RecordCardE2eTest extends E2eTestSupport {
         // then - 카드는 생기지 않는다
         assertThat(missing.status()).isEqualTo(400);
         assertThat(missing.text("code")).isEqualTo("RECORD_CARD_IMAGE_NOT_UPLOADED");
-        assertThat(querySql("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
+        assertThat(queryMainDb("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
                 .containsExactly("0");
         // 카드가 없으니 카드 ID는 사진 key(record-cards/{userId}/{recordCardId}/...)에서 꺼내 아웃박스를 직접 센다
         String recordCardId = ((String) uploads.get(0).get("imageKey")).split("/")[2];
-        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE aggregate_id = '" + recordCardId + "'"))
+        assertThat(queryMainDb("SELECT count(*) FROM outbox_events WHERE aggregate_id = '" + recordCardId + "'"))
                 .containsExactly("0");
 
         // 빠진 것만 올리고 다시 확정한다 — 실패한 확정이 잠금을 남기지 않았다
@@ -279,7 +279,7 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat(completed.status()).isEqualTo(201);
         // 실패한 확정은 아무것도 남기지 않았고, 성공한 확정이 한 줄을 쓴다
         assertThat(completed.text("recordCardId")).isEqualTo(recordCardId);
-        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE aggregate_id = '" + recordCardId + "'"))
+        assertThat(queryMainDb("SELECT count(*) FROM outbox_events WHERE aggregate_id = '" + recordCardId + "'"))
                 .containsExactly("1");
     }
 
@@ -377,7 +377,7 @@ class RecordCardE2eTest extends E2eTestSupport {
     void uniqueConstraintNamesMatchProductionDdl() {
         // 어댑터는 제약 이름으로 409(기록에 카드가 이미 있음·순위 충돌)를 가른다. 이름이 다르면 같은 위반이 500이 된다 —
         // ddl-auto로 스키마를 만드는 local·test 서버에서 운영과 다르게 동작하지 않는지 본다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT conname FROM pg_constraint
                 WHERE conrelid = 'record_cards'::regclass AND contype = 'u'
                 ORDER BY conname
@@ -399,10 +399,10 @@ class RecordCardE2eTest extends E2eTestSupport {
                 {"RECORD_CARD", "deploy.record-card.music.requested"},
                 {"RECORD_CARD", "test.record-card.music.generated"},
                 {"record_card", "test.record-card.music.requested"}}) {
-            assertThatThrownBy(() -> executeSql(insert.formatted(values[0], values[1])))
+            assertThatThrownBy(() -> executeMainDb(insert.formatted(values[0], values[1])))
                     .hasMessageContaining("violates check constraint");
         }
-        assertThat(querySql("SELECT count(*) FROM outbox_events WHERE aggregate_id = 'x'")).containsExactly("0");
+        assertThat(queryMainDb("SELECT count(*) FROM outbox_events WHERE aggregate_id = 'x'")).containsExactly("0");
     }
 
     @Test
@@ -432,7 +432,7 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat(mine.text("memo")).isEqualTo("한강 한 바퀴");
         assertThat(((Map<String, Object>) mine.body().get("author")).get("userId")).isEqualTo(owner.userId());
         Map<String, Object> record = (Map<String, Object>) mine.body().get("record");
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT running_record_id, total_distance, total_duration, avg_pace
                 FROM running_records WHERE running_record_id = %d
                 """.formatted(runningRecordId)))
@@ -471,7 +471,7 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat(others.bool("isMine")).isFalse();
 
         // 비공개로 바뀌면 남에게는 없는 카드와 같은 404다(수정 API가 아직 없어 DB로 바꾼다)
-        executeSql("UPDATE record_cards SET visibility = 'PRIVATE' WHERE record_card_id = '%s'"
+        executeMainDb("UPDATE record_cards SET visibility = 'PRIVATE' WHERE record_card_id = '%s'"
                 .formatted(recordCardId));
         Response hidden = get(detailPath, stranger.accessToken());
         assertThat(hidden.status()).isEqualTo(404);
@@ -510,12 +510,12 @@ class RecordCardE2eTest extends E2eTestSupport {
         // then - 카드·사진 행이 사라지고 상세는 404다
         assertThat(deleted.status()).isEqualTo(204);
         assertThat(get(cardPath, owner.accessToken()).status()).isEqualTo(404);
-        assertThat(querySql("SELECT count(*) FROM record_cards WHERE record_card_id = '%s'".formatted(recordCardId)))
+        assertThat(queryMainDb("SELECT count(*) FROM record_cards WHERE record_card_id = '%s'".formatted(recordCardId)))
                 .containsExactly("0");
-        assertThat(querySql("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
+        assertThat(queryMainDb("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
                 .formatted(recordCardId))).containsExactly("0");
         // 지우기 직전 모습이 이력에 남는다 — 사진은 jsonb 배열, 원래 만든 시각도 복사해 둔다
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT snapshot_reason, user_id, running_record_id, memo, base_music_status,
                        jsonb_array_length(images), images->0->>'imageKey', images->0->>'caption',
                        images->0->>'musicStatus', card_created_at IS NOT NULL
@@ -526,7 +526,7 @@ class RecordCardE2eTest extends E2eTestSupport {
 
         // 두 번 지우면 404이고 이력은 늘지 않는다
         assertThat(delete(cardPath, owner.accessToken()).status()).isEqualTo(404);
-        assertThat(querySql("SELECT count(*) FROM record_card_histories WHERE record_card_id = '%s'"
+        assertThat(queryMainDb("SELECT count(*) FROM record_card_histories WHERE record_card_id = '%s'"
                 .formatted(recordCardId))).containsExactly("1");
 
         // 행이 없으니 같은 기록으로 새 카드(새 카드 ID)를 만들 수 있다
@@ -537,7 +537,7 @@ class RecordCardE2eTest extends E2eTestSupport {
     @Test
     @DisplayName("이력 테이블은 스냅샷 이유를 DB에서 막는다")
     void historyChecksRejectUnknownReason() {
-        assertThatThrownBy(() -> executeSql("""
+        assertThatThrownBy(() -> executeMainDb("""
                 INSERT INTO record_card_histories (record_card_id, snapshot_reason, user_id, running_record_id,
                     visibility, activity_type, memo, base_music_status, images, card_created_at, created_at)
                 VALUES (gen_random_uuid(), 'CREATE', gen_random_uuid(), 1, 'PUBLIC', 'DAILY', '글', 'GENERATING',
@@ -565,7 +565,7 @@ class RecordCardE2eTest extends E2eTestSupport {
                 + " ORDER BY created_at, outbox_event_id";
         String historyCount = "SELECT count(*) FROM record_card_histories WHERE record_card_id = '%s'"
                 + " AND snapshot_reason = 'UPDATE'";
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("1");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("1");
 
         // 남의 카드는 고칠 수 없다(404), 요청 검증은 400
         assertThat(patch(cardPath, Map.of("memo", "남이 고침"), stranger.accessToken()).status()).isEqualTo(404);
@@ -580,8 +580,8 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat(memoOnly.status()).isEqualTo(200);
         assertThat(memoOnly.body().get("draft")).isNull();
         assertThat(((Map<String, Object>) memoOnly.body().get("recordCard")).get("memo")).isEqualTo("바람이 좋았던 한강");
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0");
-        assertThat(querySql(historyCount.formatted(recordCardId))).containsExactly("1");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0");
+        assertThat(queryMainDb(historyCount.formatted(recordCardId))).containsExactly("1");
 
         // when 2 - 공개 범위만 바꾼다 / 같은 값으로 다시 보낸다
         assertThat(patch(cardPath, Map.of("visibility", "PRIVATE"), owner.accessToken()).status()).isEqualTo(200);
@@ -590,8 +590,8 @@ class RecordCardE2eTest extends E2eTestSupport {
                 .status()).isEqualTo(200);
 
         // then - 공개 범위는 이력만 남기고 음악은 요청하지 않는다. 같은 값은 아무것도 남기지 않는다
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0");
-        assertThat(querySql(historyCount.formatted(recordCardId))).containsExactly("2");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0");
+        assertThat(queryMainDb(historyCount.formatted(recordCardId))).containsExactly("2");
 
         // when 3 - 기존 사진 설명을 바꾸고 새 사진을 넣는다
         Response withNew = patch(cardPath, Map.of("images", List.of(
@@ -605,7 +605,7 @@ class RecordCardE2eTest extends E2eTestSupport {
         List<Map<String, Object>> uploads = (List<Map<String, Object>>) draft.get("uploads");
         assertThat(uploads).hasSize(1);
         assertThat(((List<?>) ((Map<String, Object>) withNew.body().get("recordCard")).get("images"))).hasSize(1);
-        assertThat(querySql("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
+        assertThat(queryMainDb("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
                 .formatted(recordCardId))).containsExactly("1");
 
         // when - 올리고 9-2로 확정한다(작성과 같은 API)
@@ -617,14 +617,14 @@ class RecordCardE2eTest extends E2eTestSupport {
         // then - 같은 카드가 고쳐지고, 설명이 바뀐 사진과 새 사진만 음악을 요청한다
         assertThat(confirmed.status()).isEqualTo(201);
         assertThat(confirmed.text("recordCardId")).isEqualTo(recordCardId);
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT record_card_image_id, sort_order, coalesce(caption, '-'), music_status
                 FROM record_card_images WHERE record_card_id = '%s' ORDER BY sort_order
                 """.formatted(recordCardId))).containsExactly(
                 String.join("|", firstImageId, "0", "다리 밑 노을", "GENERATING"),
                 String.join("|", newImageId, "1", "결승선", "GENERATING"));
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0", "2");
-        assertThat(querySql(historyCount.formatted(recordCardId))).containsExactly("3");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("1", "0", "2");
+        assertThat(queryMainDb(historyCount.formatted(recordCardId))).containsExactly("3");
 
         // when 4 - 새 사진 초안을 만든 뒤, 확정 전에 회고 글을 바로 고친다
         Response pending = patch(cardPath, Map.of("images", List.of(
@@ -644,9 +644,9 @@ class RecordCardE2eTest extends E2eTestSupport {
         // then - 409이고, 끼어든 수정은 그대로 남는다
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(conflict.text("code")).isEqualTo("RECORD_CARD_CHANGED");
-        assertThat(querySql("SELECT memo FROM record_cards WHERE record_card_id = '%s'".formatted(recordCardId)))
+        assertThat(queryMainDb("SELECT memo FROM record_cards WHERE record_card_id = '%s'".formatted(recordCardId)))
                 .containsExactly("다른 기기에서 고친 회고");
-        assertThat(querySql("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
+        assertThat(queryMainDb("SELECT count(*) FROM record_card_images WHERE record_card_id = '%s'"
                 .formatted(recordCardId))).containsExactly("2");
     }
 
@@ -676,20 +676,20 @@ class RecordCardE2eTest extends E2eTestSupport {
                 SELECT * FROM (SELECT 'image', music_status, coalesce(music_key, '-') FROM record_card_images
                 WHERE record_card_id = '%1$s' ORDER BY sort_order) images
                 """;
-        executeSql("UPDATE record_cards SET base_music_status = 'COMPLETED', base_music_key = 'audio/base.wav'"
+        executeMainDb("UPDATE record_cards SET base_music_status = 'COMPLETED', base_music_key = 'audio/base.wav'"
                 + " WHERE record_card_id = '%s'".formatted(recordCardId));
-        executeSql("UPDATE record_card_images SET music_status = 'COMPLETED', music_key = 'audio/1.wav'"
+        executeMainDb("UPDATE record_card_images SET music_status = 'COMPLETED', music_key = 'audio/1.wav'"
                 + " WHERE record_card_id = '%s' AND sort_order = 0".formatted(recordCardId));
-        executeSql("UPDATE record_card_images SET music_status = 'FAILED'"
+        executeMainDb("UPDATE record_card_images SET music_status = 'FAILED'"
                 + " WHERE record_card_id = '%s' AND sort_order = 1".formatted(recordCardId));
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("2");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("2");
 
         // 남의 카드는 404, 형식이 틀린 ID는 400 — 둘 다 아무것도 바꾸지 않는다
         Response others = post(retryPath, Map.of(), stranger.accessToken());
         assertThat(others.status()).isEqualTo(404);
         assertThat(others.text("code")).isEqualTo("NOT_FOUND");
         assertThat(post("/record-cards/not-a-uuid/retry", Map.of(), owner.accessToken()).status()).isEqualTo(400);
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("2");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("2");
 
         // when
         Response retried = post(retryPath, Map.of(), owner.accessToken());
@@ -701,11 +701,11 @@ class RecordCardE2eTest extends E2eTestSupport {
         assertThat((List<Map<String, Object>>) detail.body().get("images"))
                 .extracting(image -> ((Map<String, Object>) image.get("music")).get("status"))
                 .containsExactly("COMPLETED", "GENERATING");
-        assertThat(querySql(musicStates.formatted(recordCardId))).containsExactly(
+        assertThat(queryMainDb(musicStates.formatted(recordCardId))).containsExactly(
                 "base|COMPLETED|audio/base.wav", "image|COMPLETED|audio/1.wav", "image|GENERATING|-");
         // 실패한 사진 한 장만 실은 요청이 한 건 더 나가고, 이력은 남기지 않는다
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("2", "1");
-        assertThat(querySql("SELECT count(*) FROM record_card_histories WHERE record_card_id = '%s'"
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("2", "1");
+        assertThat(queryMainDb("SELECT count(*) FROM record_card_histories WHERE record_card_id = '%s'"
                 .formatted(recordCardId))).containsExactly("0");
 
         // when - 실패한 음악이 없는 채로 다시 부른다(두 번 누름)
@@ -713,7 +713,7 @@ class RecordCardE2eTest extends E2eTestSupport {
 
         // then - 같은 204이고 요청은 늘지 않는다
         assertThat(again.status()).isEqualTo(204);
-        assertThat(querySql(outboxPhotos.formatted(recordCardId))).containsExactly("2", "1");
+        assertThat(queryMainDb(outboxPhotos.formatted(recordCardId))).containsExactly("2", "1");
     }
 
     @Test
@@ -790,14 +790,14 @@ class RecordCardE2eTest extends E2eTestSupport {
         Response missing = post(completePath, Map.of(), user.accessToken());
         assertThat(missing.status()).isEqualTo(400);
         assertThat(missing.text("code")).isEqualTo("RECORD_CARD_IMAGE_NOT_UPLOADED");
-        assertThat(querySql("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
+        assertThat(queryMainDb("SELECT count(*) FROM record_cards WHERE running_record_id = " + runningRecordId))
                 .containsExactly("0");
 
         // when & then - 작은 버전을 올리면 확정되고, 1000자 회고 글이 DB CHECK를 통과한다
         uploadRecordCardImage(thumbnailKeyOf(imageKey), "image/png", THUMBNAIL_BYTES);
         Response completed = post(completePath, Map.of(), user.accessToken());
         assertThat(completed.status()).isEqualTo(201);
-        assertThat(querySql("SELECT char_length(memo) FROM record_cards WHERE record_card_id = '%s'"
+        assertThat(queryMainDb("SELECT char_length(memo) FROM record_cards WHERE record_card_id = '%s'"
                 .formatted(completed.text("recordCardId")))).containsExactly("1000");
 
         // 1000자를 넘는 회고 글과 1MB를 넘는 작은 버전은 400이다
@@ -830,8 +830,8 @@ class RecordCardE2eTest extends E2eTestSupport {
                 .text("recordCardId");
         String second = createCardWithoutImages(owner, secondRecordId);
         String third = createCardWithoutImages(owner, thirdRecordId);
-        executeSql("UPDATE record_cards SET visibility = 'PRIVATE' WHERE record_card_id = '%s'".formatted(second));
-        executeSql("UPDATE record_cards SET visibility = 'FRIENDS' WHERE record_card_id = '%s'".formatted(third));
+        executeMainDb("UPDATE record_cards SET visibility = 'PRIVATE' WHERE record_card_id = '%s'".formatted(second));
+        executeMainDb("UPDATE record_cards SET visibility = 'FRIENDS' WHERE record_card_id = '%s'".formatted(third));
         String listPath = "/users/" + owner.userId() + "/record-cards";
 
         // when - 본인이 두 장씩 읽는다
@@ -926,7 +926,7 @@ class RecordCardE2eTest extends E2eTestSupport {
     private long finishSoloRun(TestUser user) {
         List<Long> before = runningRecordIds(user);
         long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken()).number("runningRoomId");
-        try (RunningWebSocket socket = connectRunningWebSocket(user.accessToken())) {
+        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
             for (int from = 0; from < POINT_COUNT; from += BATCH_SIZE) {

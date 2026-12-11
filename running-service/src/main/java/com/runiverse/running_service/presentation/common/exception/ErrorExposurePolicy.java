@@ -33,6 +33,7 @@ public final class ErrorExposurePolicy {
             CommonErrorCode.INVALID_ADMIN_KEY.getCode(),
             UserErrorCode.INVALID_PROFILE_IMAGE.getCode(),
             UserErrorCode.ACCOUNT_DELETION_UNAVAILABLE.getCode(),
+            UserErrorCode.ACCOUNT_DELETION_IN_PROGRESS.getCode(),
             AuthErrorCode.INVALID_CREDENTIALS.getCode(),
             AuthErrorCode.OAUTH_LOGIN_FAILED.getCode(),
             AuthErrorCode.OAUTH_PROVIDER_UNAVAILABLE.getCode(),
@@ -61,6 +62,8 @@ public final class ErrorExposurePolicy {
             MatchErrorCode.MATCH_COOLDOWN.getCode(),
             MatchErrorCode.MATCH_SLOT_CLOSED.getCode(),
             MatchErrorCode.MATCH_ALREADY_STARTED.getCode(),
+            // 세션이 맡은 방의 나가기 거절 — 가려지면 앱이 일시 오류로 보고 다시 누르게 한다
+            MatchErrorCode.MATCH_LEAVE_UNAVAILABLE.getCode(),
             // 이미 요청했거나 이미 친구다 — 409로 그대로 보내 앱이 버튼 상태를 다시 그리게 한다
             RelationshipErrorCode.FRIEND_REQUEST_ALREADY_EXISTS.getCode(),
             // 409를 그대로 보내 앱이 시각을 다시 고르게 한다

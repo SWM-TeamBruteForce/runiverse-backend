@@ -17,6 +17,7 @@ import com.runiverse.running_service.application.match.port.out.CheckFriendPort;
 import com.runiverse.running_service.application.match.port.out.LockMatchRoomPort;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
 import com.runiverse.running_service.domain.common.vo.UserId;
@@ -45,6 +46,7 @@ public class SendInvitationHandler implements SendInvitationUsecase {
     private final LoadUserStatusPort loadUserStatusPort;
     private final InviteStartPolicy inviteStartPolicy;
     private final InviteProperties inviteProperties;
+    private final SessionRoomStartPolicy sessionRoomStartPolicy;
     private final RoomInfoAssembler roomInfoAssembler;
     private final SendUserNotificationPort sendUserNotificationPort;
     private final ApplicationEventPublisher eventPublisher;
@@ -72,7 +74,7 @@ public class SendInvitationHandler implements SendInvitationUsecase {
             throw new InviteeAlreadyInRoomException();
         }
         // 5. 다른 방의 활성 신청 — 이 방 애그리거트는 볼 수 없어 따로 읽는다
-        loadUserStatusPort.loadStatus(inviteeId).ifPresent(SendInvitationHandler::rejectBusy);
+        loadUserStatusPort.loadStatus(inviteeId).ifPresent(this::rejectBusy);
         // 6. 이 친구에게 보낸 횟수가 상한에 닿았나 — 보낸 사람마다 센다
         int maxInviteCount = inviteProperties.maxInviteCount();
         if (room.hasReachedInviteLimit(inviterId, inviteeId, maxInviteCount)) {
@@ -90,8 +92,10 @@ public class SendInvitationHandler implements SendInvitationUsecase {
     }
 
     // 솔로는 모집 단계가 없어 시작 전이어도 러닝으로 본다. 시작된 방도 러닝이고, 그 밖은 모집·확정 후 대기다
-    private static void rejectBusy(UserStatusRow status) {
-        if (status.type() == RunningRoomType.SOLO || status.roomStatus() == RunningRoomStatus.STARTED) {
+    private void rejectBusy(UserStatusRow status) {
+        if (status.type() == RunningRoomType.SOLO || status.roomStatus() == RunningRoomStatus.STARTED
+                || sessionRoomStartPolicy.hasStarted(
+                        status.roomStatus(), status.scheduledStartAt(), LocalDateTime.now())) {
             throw new InviteeRunningException();
         }
         throw new InviteeInMatchingException();

@@ -1,5 +1,9 @@
 package com.runiverse.running_service.integration_test.user;
 
+import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionRequester;
+import com.runiverse.running_service.application.user.command.accountdeletion.AccountRemover;
+import com.runiverse.running_service.integration_test.fake.InMemoryUserChangedEvents;
+import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.ImageContentType;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionProperties;
@@ -33,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("회원탈퇴 통합 테스트")
@@ -54,6 +59,7 @@ public class DeleteAccountIntegrationTest {
     private FakeImageStorage imageStorage;
     private List<Object> publishedEvents;
     private List<UUID> settledUserIds;
+    private InMemoryUserChangedEvents userChangedEvents;
     private DeleteAccountHandler deleteAccountHandler;
     private RedactDeletedUsersHandler redactHandler;
 
@@ -68,17 +74,26 @@ public class DeleteAccountIntegrationTest {
         publishedEvents = new ArrayList<>();
         settledUserIds = new ArrayList<>();
 
+        userChangedEvents = new InMemoryUserChangedEvents();
         deleteAccountHandler = new DeleteAccountHandler(
                 id -> {
                 },                                        // LockUserPort — 한 스레드라 줄 세울 일이 없다
                 deletedUserStore,                                 // LoadAccountSnapshotPort
                 command -> settledUserIds.add(command.userId()),  // SettleRunningForAccountDeletionUsecase
-                deletedUserStore,                                 // SaveDeletedUserPort
-                userDeviceStore,                                  // DeleteUserDevicesPort
-                deletedUserStore,                                 // DeleteUserPort
                 refreshTokenStore,                                // DeleteRefreshTokenPort
                 accessTokenBlacklist,                             // BlockAccessTokenPort
-                publishedEvents::add                              // ApplicationEventPublisher
+                () -> RunningEngine.LEGACY,                       // LoadRunningEnginePort — 이 테스트는 동기 탈퇴(옛 엔진)를 본다
+                mock(AccountDeletionRequester.class),             // AccountDeletionRequester — 옛 엔진이라 부르지 않는다
+                new AccountRemover(
+                        deletedUserStore,       // SaveDeletedUserPort
+                        userDeviceStore,        // DeleteUserDevicesPort
+                        () -> {
+                        },                      // FlushPendingChangesPort — 메모리 저장소라 미룬 쓰기가 없다
+                        deletedUserStore,       // DeleteUserPort
+                        refreshTokenStore,      // DeleteRefreshTokenPort
+                        userChangedEvents,      // PublishUserChangedPort
+                        publishedEvents::add    // ApplicationEventPublisher
+                )
         );
         redactHandler = new RedactDeletedUsersHandler(
                 deletedUserStore,  // LoadDeletedUserIdsPort
@@ -166,6 +181,19 @@ public class DeleteAccountIntegrationTest {
         assertThat(settledUserIds).containsExactly(userId);
         assertThat(refreshTokenStore.loadById(userId)).isEmpty();
         assertThat(accessTokenBlacklist.isBlocked(ACCESS_TOKEN_ID)).isTrue();
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 러닝 세션에 탈퇴 끝을 알린다")
+    void publishesUserDeleted() {
+        // given
+        givenOnboardedAccount(null);
+
+        // when
+        deleteAccount();
+
+        // then -> 세션은 이 이벤트로 그 사용자 소켓을 닫는다(14-2)
+        assertThat(userChangedEvents.deletedUserIds()).containsExactly(userId);
     }
 
     @Test

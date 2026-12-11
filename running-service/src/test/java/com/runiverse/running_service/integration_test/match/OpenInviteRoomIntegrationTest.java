@@ -29,6 +29,7 @@ import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryRoomChatStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryScheduledJobStore;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,7 +105,8 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
                         new RoomChatPushRequester(event -> {
                         }),
                         event -> {
-                        })
+                        }),
+                        anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
     }
 
@@ -189,7 +191,9 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
     void cannotOpenWhileSoloRunning() {
         // given -> 활성 신청은 방 종류와 무관하게 하나다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
-        new OpenSoloRoomHandler(runningStore, onboardingStore, runningStore, runningStore)
+        new OpenSoloRoomHandler(runningStore, onboardingStore, runningStore, runningStore,
+                RoomConfirmedPublishers.legacy(),
+                anyUser -> false)   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
                 .handle(new OpenSoloRoomCommand(userId));
 
         // when & then

@@ -1,14 +1,17 @@
 package com.runiverse.running_service.application.scheduling.command.run;
 
 import com.runiverse.running_service.application.scheduling.ScheduledJobExecutor;
+import com.runiverse.running_service.application.scheduling.command.schedule.ScheduledJobCreatedEvent;
 import com.runiverse.running_service.application.scheduling.port.in.RunScheduledJobUsecase;
 import com.runiverse.running_service.application.scheduling.port.out.LockScheduledJobPort;
+import com.runiverse.running_service.application.scheduling.port.out.SaveScheduledJobPort;
 import com.runiverse.running_service.application.scheduling.port.out.UpdateScheduledJobPort;
 import com.runiverse.running_service.domain.scheduling.ScheduledJob;
 import com.runiverse.running_service.domain.scheduling.vo.JobTarget;
 import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobId;
 import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobType;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,7 +24,8 @@ import java.util.stream.Collectors;
 
 // 예약을 선점하고 타입별 실행기로 넘긴다.
 // 선점과 실행이 한 트랜잭션이다 — 실행이 터지면 is_sent도 함께 롤백돼
-// 잠금을 기다리던 인스턴스가 정상적으로 다시 시도한다
+// 잠금을 기다리던 인스턴스가 정상적으로 다시 시도한다.
+// 실행기가 끝나지 않았다고 답하면 이 예약은 실행으로 적고 그 시각의 새 예약을 넣는다(강제 종료, D-83)
 @Slf4j
 @Service
 @Transactional
@@ -29,13 +33,19 @@ public class RunScheduledJobHandler implements RunScheduledJobUsecase {
 
     private final LockScheduledJobPort lockScheduledJobPort;
     private final UpdateScheduledJobPort updateScheduledJobPort;
+    private final SaveScheduledJobPort saveScheduledJobPort;
+    private final ApplicationEventPublisher eventPublisher;
     private final Map<ScheduledJobType, ScheduledJobExecutor> executors;
 
     public RunScheduledJobHandler(LockScheduledJobPort lockScheduledJobPort,
                                   UpdateScheduledJobPort updateScheduledJobPort,
+                                  SaveScheduledJobPort saveScheduledJobPort,
+                                  ApplicationEventPublisher eventPublisher,
                                   List<ScheduledJobExecutor> executors) {
         this.lockScheduledJobPort = lockScheduledJobPort;
         this.updateScheduledJobPort = updateScheduledJobPort;
+        this.saveScheduledJobPort = saveScheduledJobPort;
+        this.eventPublisher = eventPublisher;
         this.executors = executors.stream()
                 .collect(Collectors.toMap(ScheduledJobExecutor::type, Function.identity()));
     }
@@ -55,10 +65,21 @@ public class RunScheduledJobHandler implements RunScheduledJobUsecase {
         if (job.isSent()) {
             return;
         }
-        job.markSent(LocalDateTime.now());
-        updateScheduledJobPort.update(job);
+        LocalDateTime now = LocalDateTime.now();
+        // 3. 타이머가 행의 시각보다 일찍 깨웠다 — 운영에서 execute_at을 뒤로 옮긴 행을 옛 시각의 타이머가
+        //    깨운 경우다. 다시 건 예약은 새 행이라 여기로 오지 않는다
+        if (!job.isDue(now)) {
+            return;
+        }
+        job.markSent(now);
         JobTarget target = job.getTarget();
-        executorOf(target.type()).execute(target);
+        Optional<LocalDateTime> retryAt = executorOf(target.type()).execute(target);
+        updateScheduledJobPort.update(job);
+        // 4. 끝나지 않았다 — 이 행은 실행 이력으로 두고 다음 시각의 새 행을 같은 트랜잭션에 넣는다.
+        //    실행 전에 걸어 두는 것과 같다: 커밋되면 이 실행의 뒷일(워커)이 도중에 죽어도 그 시각에 누군가 다시 깬다.
+        //    새 ID라 다른 인스턴스는 새 타이머를 걸고, 늦게 깬 옛 타이머는 실행된 이 행을 보고 빠진다
+        retryAt.ifPresent(at -> eventPublisher.publishEvent(
+                new ScheduledJobCreatedEvent(saveScheduledJobPort.saveRetry(job.retryAt(at)))));
     }
 
     private ScheduledJobExecutor executorOf(ScheduledJobType type) {

@@ -1,0 +1,16 @@
+{
+  "topic": "user.changed",
+  "key": "01a0f2d4-6180-7000-8000-446655440015",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36a1" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "USER_CHANGED",
+    "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+    "deleted": false,
+    "profile": {
+      "nickname": "새닉네임",
+      "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a02.jpg"
+    },
+    "changed_at": "2026-12-05T18:52:03+09:00"
+  }
+}

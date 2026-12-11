@@ -5,10 +5,11 @@ import com.runiverse.running_service.application.match.exception.RoomChatRoomNot
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
 import com.runiverse.running_service.domain.common.vo.UserId;
-import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
 
 // 대기방 채팅을 쓸 수 있는가 — 보내기·목록·수정·삭제가 같은 판정을 써야 응답이 어긋나지 않는다.
 // 판정 순서는 방 안인가(404) → 채팅이 열려 있나(409)다. 방 밖의 사람에게는 방 상태를 알려 주지 않는다.
@@ -29,13 +30,19 @@ public class RoomChatAccessPolicy {
                 .filter(row -> row.type() != RunningRoomType.SOLO)
                 .orElseThrow(RoomChatRoomNotFoundException::new);
         // 2. 채팅이 열려 있나 — 모집 중·확정 후 대기만 된다. 이 동안의 활성 신청은 늘 JOINED라 따로 보지 않는다
-        if (!isOpen(status.roomStatus())) {
+        if (!isOpen(status, LocalDateTime.now())) {
             throw new RoomChatClosedException();
         }
         return status;
     }
 
-    private static boolean isOpen(RunningRoomStatus roomStatus) {
-        return roomStatus == RunningRoomStatus.MATCHING || roomStatus == RunningRoomStatus.MATCHED;
+    // 확정 후 대기는 시작 시각 전까지다 — 세션 엔진이면 메인 사본이 STARTED를 몰라 MATCHED로 남으므로 시각으로 닫는다.
+    // 옛 엔진도 그 시각에 STARTED로 넘어가 결과가 같다
+    private static boolean isOpen(UserStatusRow status, LocalDateTime now) {
+        return switch (status.roomStatus()) {
+            case MATCHING -> true;
+            case MATCHED -> now.isBefore(status.scheduledStartAt());
+            default -> false;
+        };
     }
 }

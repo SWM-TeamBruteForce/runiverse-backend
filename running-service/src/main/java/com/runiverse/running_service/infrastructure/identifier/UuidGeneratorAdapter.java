@@ -5,13 +5,14 @@ import com.runiverse.running_service.application.auth.port.out.GenerateUserIdPor
 import com.runiverse.running_service.application.common.port.out.GenerateImageIdPort;
 import com.runiverse.running_service.application.recordcard.port.out.GenerateRecordCardDraftIdPort;
 import com.runiverse.running_service.application.recordcard.port.out.GenerateRecordCardIdPort;
+import com.runiverse.running_service.application.saga.port.out.GenerateSagaIdPort;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 @Component
 public class UuidGeneratorAdapter implements GenerateUserIdPort, GenerateImageIdPort, GenerateRecordCardDraftIdPort,
-        GenerateRecordCardIdPort {
+        GenerateRecordCardIdPort, GenerateSagaIdPort {
 
     @Override
     public UUID generate() {

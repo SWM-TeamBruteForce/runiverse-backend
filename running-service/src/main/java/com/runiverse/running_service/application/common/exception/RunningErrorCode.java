@@ -16,7 +16,10 @@ public enum RunningErrorCode implements ErrorCode {
     // 좌표를 저장하지 못한 경우 — 러닝은 계속된다. 클라는 로컬 트랙을 지우지 않고 재연결로 복구한다
     RUNNING_TRACK_UNAVAILABLE("RUNNING_TRACK_UNAVAILABLE", "위치 정보를 저장하지 못했습니다."),
     // 클라 로컬 트랙이 깨졌다 — 같은 배치를 다시 보내도 계속 거부된다. WS ERROR로 나간다
-    PAUSE_SEGMENT_DECREASED("PAUSE_SEGMENT_DECREASED", "일시정지 구간 번호가 줄어들 수 없습니다.");
+    PAUSE_SEGMENT_DECREASED("PAUSE_SEGMENT_DECREASED", "일시정지 구간 번호가 줄어들 수 없습니다."),
+    // 세션이 보낸 결과를 메인 사본에 쓸 수 없다 — Kafka 결과 반영 전용이라 HTTP로 나가지 않는다.
+    // 오류 처리기가 이 예외로 메시지를 보관 표에 남긴다(D-110 3 · D-112 6)
+    RUNNING_RESULT_NOT_APPLICABLE("RUNNING_RESULT_NOT_APPLICABLE", "러닝 결과를 반영할 수 없습니다.");
     private final String code;
     private final String message;
 }

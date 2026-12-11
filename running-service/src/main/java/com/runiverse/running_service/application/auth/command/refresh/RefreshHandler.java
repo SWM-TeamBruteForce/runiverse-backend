@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.auth.command.refresh;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.auth.exception.InvalidRefreshTokenException;
 import com.runiverse.running_service.application.auth.port.in.RefreshUsecase;
 import com.runiverse.running_service.application.auth.port.out.DeleteRefreshTokenPort;
@@ -24,6 +26,7 @@ public class RefreshHandler implements RefreshUsecase {
     private final DeleteRefreshTokenPort deleteRefreshTokenPort;
     private final GenerateTokenPort generateTokenPort;
     private final SaveRefreshTokenHashPort saveRefreshTokenHashPort;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public RefreshResult handle(RefreshCommand command) {
@@ -46,6 +49,12 @@ public class RefreshHandler implements RefreshUsecase {
             log.warn("[인증] 토큰 재발급 실패: 저장된 토큰과 불일치 - userId={}", userId.value());
             deleteRefreshTokenPort.delete(userId);
             throw new InvalidRefreshTokenException();
+        }
+
+        // 탈퇴 처리 중이면 새로 내주지 않는다(D-125) — 탈퇴 접수가 refresh를 지우기 전에 읽은 요청이 여기까지 올 수 있다
+        if (checkAccountDeletingPort.isDeleting(userId)) {
+            log.info("[인증] 토큰 재발급 실패: 탈퇴 처리 중 - userId={}", userId.value());
+            throw new AccountDeletionInProgressException();
         }
 
         // 4. 새 access token, refresh token 발급 (로테이션)

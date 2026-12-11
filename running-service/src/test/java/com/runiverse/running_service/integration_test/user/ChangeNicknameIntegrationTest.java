@@ -11,6 +11,8 @@ import com.runiverse.running_service.application.user.command.onboarding.Complet
 import com.runiverse.running_service.application.user.exception.NicknameAlreadyExistsException;
 import com.runiverse.running_service.application.user.exception.OnboardingNotCompletedException;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
+import com.runiverse.running_service.integration_test.fake.InMemoryUserChangedEvents;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,7 +51,10 @@ public class ChangeNicknameIntegrationTest extends IntegrationTestSupport {
         changeNicknameHandler = new ChangeNicknameHandler(
                 onboardingStore,  // LoadNicknamePort
                 onboardingStore,  // CheckNicknameDuplicatePort
-                onboardingStore   // UpdateNicknamePort
+                onboardingStore, // UpdateNicknamePort
+                userId -> { },  // LockUserPort — 한 스레드라 줄 세울 일이 없다
+                new InMemoryPlayerProfileStore(userStore, onboardingStore),  // LoadPlayerProfilesPort
+                new InMemoryUserChangedEvents()  // PublishUserChangedPort
         );
     }
 

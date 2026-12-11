@@ -1,0 +1,86 @@
+# B2 측정 전용 Kafka · Connect + 날씨 스텁 (PREREG 「실행 규칙」 20). 측정 VPC 안 EC2 한 대에서만 띄운다.
+# 평문 · 계정 없음 — 보안 그룹으로 앱 두 대에만 9092 · 8099를 연다. 캠페인이 끝나면 서버째 지운다.
+# 사용: up.sh가 INFRA_IP 등을 확인하고 띄운다.
+services:
+  kafka:
+    image: apache/kafka:4.1.2
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://localhost:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${INFRA_IP:?INFRA_IP}:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # 없는 토픽을 조용히 만들지 않는다 — 이름을 잘못 쓰면 바로 드러난다. 아래 topics가 미리 만든다
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # 긴 러닝의 결과 한 건이 커질 수 있다 — 러닝 커넥터의 max.request.size와 같다
+      KAFKA_MESSAGE_MAX_BYTES: 8388608
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  # 두 앱이 구독하는 토픽이 없으면 앱이 기동하지 않는다(missing-topics-fatal) — 앱보다 먼저 만든다
+  topics:
+    image: apache/kafka:4.1.2
+    network_mode: host
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        for topic in test.running-room.confirmed test.user.changed test.running-room.result
+        test.account-cleanup.requested test.account-cleanup.completed
+        test.record-card.music.requested test.record-card.music.generated
+        test.debezium-heartbeat.outbox test.debezium-heartbeat.running-outbox; do
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists
+        --topic "$$topic" --partitions 3 --replication-factor 1 || exit 1;
+        done
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    network_mode: host
+    restart: unless-stopped
+    # DB 주소 · 비밀번호 — 커넥터 JSON의 ${env:…}가 여기서 풀린다. 저장소에 올리지 않는다
+    env_file: [.env]
+    environment:
+      BOOTSTRAP_SERVERS: localhost:9092
+      GROUP_ID: loadtest-connect
+      CONFIG_STORAGE_TOPIC: loadtest.connect.configs
+      OFFSET_STORAGE_TOPIC: loadtest.connect.offsets
+      STATUS_STORAGE_TOPIC: loadtest.connect.status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # 러닝 커넥터가 producer.override.*(압축 · 큰 메시지)를 쓴다
+      CONNECT_CONNECTOR_CLIENT_CONFIG_OVERRIDE_POLICY: All
+      # REST는 이 서버 안에서만 쓴다
+      CONNECT_LISTENERS: http://localhost:8083
+      CONNECT_REST_ADVERTISED_HOST_NAME: localhost
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+
+  # 두 비교군이 같이 쓴다 — 고정 2초(PREREG 「실행 규칙」 9)
+  weather-stub:
+    image: node:20-alpine
+    network_mode: host
+    restart: unless-stopped
+    command: ["node", "/stub/weather-stub.js"]
+    environment:
+      PORT: "8099"
+      WEATHER_STUB_DELAY_MS: "2000"
+    volumes:
+      - ../../stub:/stub:ro

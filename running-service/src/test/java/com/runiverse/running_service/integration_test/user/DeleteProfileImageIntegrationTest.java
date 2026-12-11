@@ -10,6 +10,7 @@ import com.runiverse.running_service.application.user.common.UploadedImageVerifi
 import com.runiverse.running_service.application.user.common.UserImageType;
 import com.runiverse.running_service.integration_test.fake.FakeUploadedImageStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryProfileImageStore;
+import com.runiverse.running_service.integration_test.fake.InMemoryUserChangedEvents;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,10 +39,16 @@ public class DeleteProfileImageIntegrationTest {
         profileImageStore = new InMemoryProfileImageStore();
         changeHandler = new ChangeProfileImageHandler(
                 new UploadedImageVerifier(uploadedImageStore),  // LoadUploadedImagePort
-                profileImageStore    // UpdateProfileImagePort
+                profileImageStore, // UpdateProfileImagePort
+                userId -> { },  // LockUserPort — 한 스레드라 줄 세울 일이 없다
+                ids -> java.util.Map.of(),  // LoadPlayerProfilesPort — 온보딩한 사용자가 없어 보낼 프로필이 없다
+                new InMemoryUserChangedEvents()  // PublishUserChangedPort
         );
         deleteHandler = new DeleteProfileImageHandler(
-                profileImageStore    // ClearProfileImagePort
+                profileImageStore, // ClearProfileImagePort
+                userId -> { },  // LockUserPort — 한 스레드라 줄 세울 일이 없다
+                ids -> java.util.Map.of(),  // LoadPlayerProfilesPort — 온보딩한 사용자가 없어 보낼 프로필이 없다
+                new InMemoryUserChangedEvents()  // PublishUserChangedPort
         );
     }
 

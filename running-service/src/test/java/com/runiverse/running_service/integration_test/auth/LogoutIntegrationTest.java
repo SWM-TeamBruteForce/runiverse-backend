@@ -46,10 +46,12 @@ public class LogoutIntegrationTest extends IntegrationTestSupport {
         );
         loginHandler = new LoginHandler(
                 userStore, passwordHasher, tokenProvider,
-                tokenProvider, refreshTokenStore, userDeviceStore);
+                tokenProvider, refreshTokenStore, userDeviceStore,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         refreshHandler = new RefreshHandler(
                 tokenProvider, refreshTokenStore, tokenProvider,
-                refreshTokenStore, tokenProvider, refreshTokenStore);
+                refreshTokenStore, tokenProvider, refreshTokenStore,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         logoutHandler = new LogoutHandler(
                 userDeviceStore,       // DeactivateUserDevicesPort
                 refreshTokenStore,     // DeleteRefreshTokenPort

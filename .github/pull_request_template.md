@@ -34,6 +34,19 @@
 
 -
 
+## 🔀 옛 엔진 (러닝 세션 분리 기간, M1–M8)
+
+- [ ] 옛 엔진(`running-service/legacy-engine.txt`의 파일)을 고치지 않았다 — 고쳤으면 아래 둘 중 하나를 체크한다
+- [ ] 같은 수정을 `running-session-service/`에도 했다
+- [ ] 새 엔진에는 필요 없다(`mirrored`) — 이유:
+
+## 🚀 배포
+
+- [ ] 배포 전에 손으로 할 일(DDL · 설정 · Parameter Store)이 없다 — 있으면 아래에 순서대로 적는다
+- [ ] 앱 서버를 모두 내리거나 오래 멈추지 않는다 — 그런 배포면 `docs/operations/maintenance-checklist.md`를 따른다
+
+-
+
 ## 📷 실행 결과 (선택)
 
 <!-- API 응답, 화면 캡처, 로그 등 -->

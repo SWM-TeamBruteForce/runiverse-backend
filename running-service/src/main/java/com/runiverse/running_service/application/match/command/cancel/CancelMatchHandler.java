@@ -6,6 +6,7 @@ import com.runiverse.running_service.application.match.common.RoomChatPresenceWr
 import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.exception.ActiveMatchNotFoundException;
 import com.runiverse.running_service.application.match.exception.MatchAlreadyStartedException;
+import com.runiverse.running_service.application.match.exception.MatchLeaveUnavailableException;
 import com.runiverse.running_service.application.match.port.in.CancelMatchUsecase;
 import com.runiverse.running_service.application.match.port.out.LoadMatchPlayersPort;
 import com.runiverse.running_service.application.match.port.out.LoadMatchRoomPort;
@@ -15,12 +16,14 @@ import com.runiverse.running_service.application.match.port.out.MatchCooldownPor
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
+import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.metric.vo.Pace;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,6 +52,7 @@ public class CancelMatchHandler implements CancelMatchUsecase {
     private final RoomInfoAssembler roomInfoAssembler;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
     private final ApplicationEventPublisher eventPublisher;
+    private final LoadRunningEnginePort loadRunningEnginePort;
 
     @Override
     public void handle(CancelMatchCommand command) {
@@ -69,9 +73,14 @@ public class CancelMatchHandler implements CancelMatchUsecase {
         RunningRoom room = lockMatchRoomPort.lockById(roomId)
                 .orElseThrow(() -> new IllegalStateException(
                         "배정된 방을 찾을 수 없다 — runningRoomId=" + roomId.value()));
+        // 5. 세션이 맡은 방은 메인에서 끝내지 않는다 — 메인이 먼저 끝내면 세션 결과가 반영 4단계에서 멈춰 방이 닫히지 않는다.
+        //    확정(MATCHING을 벗어남) 때 세션에 넘어갔다. 스위치는 열린 방이 없을 때만 바꿔(maintenance-checklist) 지금 값으로 본다
+        if (room.getStatus() != RunningRoomStatus.MATCHING && loadRunningEnginePort.load().isSession()) {
+            throw new MatchLeaveUnavailableException();
+        }
 
         LocalDateTime now = LocalDateTime.now();
-        // 5. 대기 취소든 확정 후 이탈이든 신청이 끝난 사유를 status에 남긴다 — 제재 여부만 갈린다.
+        // 6. 대기 취소든 확정 후 이탈이든 신청이 끝난 사유를 status에 남긴다 — 제재 여부만 갈린다.
         //    마감 전이면 isPenalty가 false라 자연히 대기 취소(MATCHED_LEFT_NO_PENALTY)가 된다
         boolean penalty = isPenalty(room, now);
         player.leave(penalty, now);
@@ -79,7 +88,7 @@ public class CancelMatchHandler implements CancelMatchUsecase {
             // 근거는 status에 남고, "지금 막혀 있나"는 Redis TTL이 답한다
             matchCooldownPort.start(userId, matchProperties.cooldown());
         }
-        // 6. 세션을 끊고 인원을 줄인다. 0이 되면 방이 CANCELLED로 닫힌다.
+        // 7. 세션을 끊고 인원을 줄인다. 0이 되면 방이 CANCELLED로 닫힌다.
         //    평균은 시작 전에만 남은 참가자로 다시 낸다(0명이면 지운다) — 시작 후에는 뛴 방의 평균으로 남긴다.
         //    나가면 방이 닫혀 상태가 바뀌므로 나가기 전에 본다
         boolean beforeStart = room.getStatus().isBeforeStart();
@@ -90,11 +99,11 @@ public class CancelMatchHandler implements CancelMatchUsecase {
 
         updateMatchApplicationPort.update(player);
         updateMatchRoomPort.update(room);
-        // 7. 채팅에 나갔다는 줄을 남긴다 — 러닝이 시작되면 채팅이 닫혀 남기지 않는다
+        // 8. 채팅에 나갔다는 줄을 남긴다 — 러닝이 시작되면 채팅이 닫혀 남기지 않는다
         if (beforeStart) {
             roomChatPresenceWriter.left(room, userId);
         }
-        // 8. 남은 참가자에게 알린다. 나간 본인은 곧 스트림을 닫으므로 대상이 아니다.
+        // 9. 남은 참가자에게 알린다. 나간 본인은 곧 스트림을 닫으므로 대상이 아니다.
         // 인원이 0이면 받을 사람이 없어 발행하지 않는다
         if (room.getPlayerCount().current() > 0) {
             eventPublisher.publishEvent(new MatchRoomChangedEvent(

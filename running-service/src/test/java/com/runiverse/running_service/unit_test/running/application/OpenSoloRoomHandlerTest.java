@@ -1,10 +1,13 @@
 package com.runiverse.running_service.unit_test.running.application;
 
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomCommand;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomHandler;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomResult;
+import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.application.running.exception.AlreadyRunningException;
 import com.runiverse.running_service.application.running.port.out.CreateRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRoomPort;
@@ -56,6 +59,11 @@ public class OpenSoloRoomHandlerTest {
 
     @Mock
     private CreateRunningRoomPort createRunningRoomPort;
+
+    @Mock
+    private RoomConfirmedPublisher roomConfirmedPublisher;
+    @Mock
+    private CheckAccountDeletingPort checkAccountDeletingPort;
 
     @InjectMocks
     private OpenSoloRoomHandler handler;
@@ -183,6 +191,39 @@ public class OpenSoloRoomHandlerTest {
     }
 
     @Test
+    @DisplayName("저장된 방을 방 확정 아웃박스 조립기에 넘긴다")
+    void publishesRoomConfirmedWithSavedRoom() {
+        // given -> 혼자 달리기는 모집이 없어 만드는 순간이 곧 확정이다. 번호가 매겨진 방이 넘어가야 한다
+        UUID userId = UuidCreator.getTimeOrderedEpoch();
+        RunningRoom saved = savedRoom();
+        given(existsActiveRunningPlayerPort.existsActive(new UserId(userId))).willReturn(false);
+        given(loadUserAvgPacePort.loadAvgPace(new UserId(userId)))
+                .willReturn(Optional.of(new Pace(AVG_PACE)));
+        given(createRunningPlayerPort.create(any())).willReturn(savedPlayer(userId));
+        given(createRunningRoomPort.create(any())).willReturn(saved);
+
+        // when
+        handler.handle(new OpenSoloRoomCommand(userId));
+
+        // then
+        org.mockito.Mockito.verify(roomConfirmedPublisher).publishIfSession(saved);
+    }
+
+    @Test
+    @DisplayName("탈퇴 처리 중이면 시작하지 못한다")
+    void rejectsWhileAccountDeleting() {
+        // given
+        UUID userId = UuidCreator.getTimeOrderedEpoch();
+        given(checkAccountDeletingPort.isDeleting(new UserId(userId))).willReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> handler.handle(new OpenSoloRoomCommand(userId)))
+                .isInstanceOf(AccountDeletionInProgressException.class);
+        verifyNoInteractions(existsActiveRunningPlayerPort, createRunningPlayerPort, createRunningRoomPort,
+                roomConfirmedPublisher);
+    }
+
+    @Test
     @DisplayName("진행 중인 신청이 있으면 새로 시작하지 못한다")
     void rejectsWhenAlreadyRunning() {
         // given -> "한 플레이어 = 최대 한 방"은 DB가 강제하지 않아 앱이 막는다
@@ -194,7 +235,7 @@ public class OpenSoloRoomHandlerTest {
                 .isInstanceOf(AlreadyRunningException.class);
 
         // 중복 검사에서 걸리면 페이스 조회도 저장도 하지 않는다
-        verifyNoInteractions(loadUserAvgPacePort, createRunningPlayerPort, createRunningRoomPort);
+        verifyNoInteractions(loadUserAvgPacePort, createRunningPlayerPort, createRunningRoomPort, roomConfirmedPublisher);
     }
 
     @Test
@@ -210,6 +251,6 @@ public class OpenSoloRoomHandlerTest {
                 .isInstanceOf(OnboardingNotCompletedException.class);
 
         // 아무것도 저장되지 않아야 한다 — 신청만 남으면 유저가 영영 다시 못 뛴다
-        verifyNoInteractions(createRunningPlayerPort, createRunningRoomPort);
+        verifyNoInteractions(createRunningPlayerPort, createRunningRoomPort, roomConfirmedPublisher);
     }
 }

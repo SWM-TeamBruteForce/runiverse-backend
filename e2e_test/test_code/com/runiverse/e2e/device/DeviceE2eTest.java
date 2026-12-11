@@ -121,10 +121,9 @@ class DeviceE2eTest extends E2eTestSupport {
         register(uniqueDeviceId(), "token-2", user.accessToken());
 
         // when
-        int status = delete("/users/me", user.accessToken()).status();
+        deleteAccountAndAwait(user);
 
         // then
-        assertThat(status).isEqualTo(204);
         assertInDb(String.format("NOT EXISTS (SELECT 1 FROM user_devices WHERE user_id = '%s')", user.userId()),
                 "탈퇴한 유저의 기기 행이 남았다");
     }
@@ -177,7 +176,7 @@ class DeviceE2eTest extends E2eTestSupport {
 
     // 결과를 읽어 오는 헬퍼가 없어 DB 안에서 판정한다 — 조건이 거짓이면 예외가 나 executeSql이 실패한다
     private void assertInDb(String condition, String failureMessage) {
-        executeSql(String.format("""
+        executeMainDb(String.format("""
                 DO $$
                 BEGIN
                     IF NOT (%s) THEN

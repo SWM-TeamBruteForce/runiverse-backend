@@ -1,5 +1,6 @@
 package com.runiverse.running_service.integration_test.match;
 
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
 import com.runiverse.running_service.application.match.command.broadcast.BroadMatchEventHandler;
@@ -51,6 +52,7 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.infrastructure.sse.MatchRoomMemberRegistry;
 import com.runiverse.running_service.infrastructure.sse.MatchStreamRegistryAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
+import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchStore;
@@ -59,6 +61,7 @@ import com.runiverse.running_service.integration_test.fake.InMemoryRoomChatStore
 import com.runiverse.running_service.integration_test.fake.InMemoryScheduledJobStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryUserRelationshipStore;
 import com.runiverse.running_service.integration_test.fake.RecordingMatchStreamConnection;
+import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -151,13 +154,15 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         openHandler = new OpenInviteRoomHandler(
                 inviteStartPolicy, runningStore, onboardingStore, runningStore, runningStore,
                 new ScheduleJobHandler(new InMemoryScheduledJobStore(), event -> {
-                }), MATCH_PROPERTIES, roomChatPresenceWriter);
+                }), MATCH_PROPERTIES, roomChatPresenceWriter,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         inviteHandler = new SendInvitationHandler(
                 runningStore,        // LockMatchRoomPort
                 runningStore,        // UpdateMatchRoomPort
                 relationshipStore,   // CheckFriendPort
                 runningStore,        // LoadUserStatusPort — 친구의 지금 상태
-                inviteStartPolicy, INVITE_PROPERTIES, roomInfoAssembler,
+                inviteStartPolicy, INVITE_PROPERTIES, new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),
+                roomInfoAssembler,
                 (userId, payload) -> { },   // SendUserNotificationPort — 알림 저장은 이 테스트의 관심사가 아니다
                 eventPublisher);
         acceptHandler = new AcceptInvitationHandler(
@@ -168,17 +173,20 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
                 onboardingStore,     // LoadUserAvgPacePort
                 runningStore,        // CreateMatchApplicationPort
                 matchStore,          // LoadMatchPlayersPort
-                roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
+                roomInfoAssembler, roomChatPresenceWriter, eventPublisher,
+                anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         declineHandler = new DeclineInvitationHandler(
                 runningStore, runningStore, roomInfoAssembler, eventPublisher);
         // 나가기는 매칭 방과 같은 POST /match-rooms/leave다
         cancelHandler = new CancelMatchHandler(
                 runningStore, matchStore, runningStore, matchStore, runningStore, runningStore,
                 new InMemoryMatchCooldownStore(), MATCH_PROPERTIES, roomInfoAssembler, roomChatPresenceWriter,
-                eventPublisher);
+                eventPublisher, new FakeRunningEngineSwitch());
         // 모집 마감 예약이 깨워 부르는 핸들러 — 테스트는 시각을 기다리지 않고 바로 부른다
         closeHandler = new CloseMatchingHandler(
-                runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher);
+                runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,
+                RoomConfirmedPublishers.legacy(), new FakeRunningEngineSwitch(),
+                (types, targetId, cancelledAt) -> { });   // CancelScheduledJobsPort — 옛 엔진이라 부르지 않는다
     }
 
     @Test

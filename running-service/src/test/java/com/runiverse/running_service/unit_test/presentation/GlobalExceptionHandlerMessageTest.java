@@ -6,6 +6,8 @@ import com.runiverse.running_service.application.common.exception.BusinessExcept
 import com.runiverse.running_service.application.common.exception.ErrorCode;
 import com.runiverse.running_service.application.common.exception.MatchErrorCode;
 import com.runiverse.running_service.application.common.exception.UserErrorCode;
+import com.runiverse.running_service.application.match.exception.MatchLeaveUnavailableException;
+import com.runiverse.running_service.application.running.exception.RunningResultNotApplicableException;
 import com.runiverse.running_service.presentation.common.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,6 +68,16 @@ class GlobalExceptionHandlerMessageTest {
     }
 
     @Test
+    @DisplayName("러닝 결과 반영 불가는 HTTP로 나가더라도 500으로 가리고 원인 문구를 내보내지 않는다")
+    void masksRunningResultNotApplicable() throws Exception {
+        // when & then -> Kafka 결과 반영 전용 코드다. 원인 문구는 보관 표에만 남는다
+        mockMvc.perform(post("/probe/running-result"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"))
+                .andExpect(content().string(not(containsString(CUSTOM_MESSAGE))));
+    }
+
+    @Test
     @DisplayName("매칭 선택지 위반은 요청 검증 실패와 같은 400 INVALID_REQUEST로 응답한다")
     void respondsInvalidMatchOptionAsInvalidRequest() throws Exception {
         // when & then -> 검증 위치가 DTO에서 유스케이스로 옮겨 가도 클라가 받는 모양은 같다
@@ -73,6 +85,16 @@ class GlobalExceptionHandlerMessageTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.message").value(CUSTOM_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("세션이 맡은 방의 나가기 거절은 409 MATCH_LEAVE_UNAVAILABLE로 그대로 응답한다")
+    void respondsMatchLeaveUnavailableAsConflict() throws Exception {
+        // when & then -> 노출 목록에서 빠지면 500으로 가려져 앱이 일시 오류로 보고 다시 누르게 한다
+        mockMvc.perform(post("/probe/match-leave"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MATCH_LEAVE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("지금은 이 방에서 나갈 수 없습니다."));
     }
 
     // 문구 생성자는 protected라 테스트 전용 하위 클래스로 연다
@@ -99,6 +121,16 @@ class GlobalExceptionHandlerMessageTest {
         @PostMapping("/probe/masked")
         void masked() {
             throw new CustomMessageException(UserErrorCode.USER_NOT_FOUND, CUSTOM_MESSAGE);
+        }
+
+        @PostMapping("/probe/running-result")
+        void runningResult() {
+            throw new RunningResultNotApplicableException(CUSTOM_MESSAGE);
+        }
+
+        @PostMapping("/probe/match-leave")
+        void matchLeave() {
+            throw new MatchLeaveUnavailableException();
         }
 
         @PostMapping("/probe/match-option")

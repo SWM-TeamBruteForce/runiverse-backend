@@ -1,0 +1,12 @@
+{
+  "topic": "account-cleanup.requested",
+  "key": "01a0f2d4-6180-7000-8000-446655440000",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36b1" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "ACCOUNT_CLEANUP_REQUESTED",
+    "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+    "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+    "requested_at": "2026-12-01T21:30:00+09:00"
+  }
+}

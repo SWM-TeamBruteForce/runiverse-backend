@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.match.command.apply;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.match.common.MatchRoomChangedEvent;
 import com.runiverse.running_service.application.match.common.MatchSlotPolicy;
@@ -39,6 +41,7 @@ public class ApplyMatchHandler implements ApplyMatchUsecase {
     private final RoomInfoAssembler roomInfoAssembler;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
     private final ApplicationEventPublisher eventPublisher;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public ApplyMatchResult handle(ApplyMatchCommand command) {
@@ -56,6 +59,10 @@ public class ApplyMatchHandler implements ApplyMatchUsecase {
         matchCooldownPort.until(userId).ifPresent(cooldownUntil -> {
             throw new MatchCooldownException(cooldownUntil);
         });
+        // 탈퇴 처리 중이면 자리를 잡지 않는다(D-125) — 계정이 곧 지워진다. 다른 기기의 access 토큰은 아직 살아 있다
+        if (checkAccountDeletingPort.isDeleting(userId)) {
+            throw new AccountDeletionInProgressException();
+        }
         // 3. 활성 신청은 하나다 — deleted_at만 보므로 러닝 중(RUNNING)도 여기서 막힌다.
         //    "한 플레이어 = 최대 한 방"은 DB가 강제하지 않는다. 앱이 막는다
         if (existsActiveApplicationPort.existsActive(userId)) {

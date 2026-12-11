@@ -34,7 +34,8 @@ class RoomChatAccessPolicyTest {
 
     private static final long ROOM_ID = 125L;
     private static final UUID USER = UuidCreator.getTimeOrderedEpoch();
-    private static final LocalDateTime START = LocalDateTime.of(2026, 11, 11, 19, 0);
+    // 판정이 지금 시각을 직접 읽으므로 시작 시각은 지금 기준으로 둔다
+    private static final LocalDateTime START = LocalDateTime.now().plusHours(1);
 
     @Mock
     private LoadUserStatusPort loadUserStatusPort;
@@ -141,5 +142,32 @@ class RoomChatAccessPolicyTest {
             assertThatThrownBy(() -> policy.requireOpen(new UserId(USER), ROOM_ID))
                     .isInstanceOf(RoomChatClosedException.class);
         }
+
+        @ParameterizedTest
+        @EnumSource(value = RunningRoomType.class, names = {"MATCH", "INVITE"})
+        @DisplayName("확정 후 대기라도 시작 시각이 지났으면 409다")
+        void matchedPastStartIsConflict(RunningRoomType type) {
+            // given -> 세션 엔진이면 메인 사본은 STARTED를 몰라 MATCHED로 남는다
+            givenStatusAt(type, RunningRoomStatus.MATCHED, LocalDateTime.now().minusMinutes(1));
+
+            // when & then
+            assertThatThrownBy(() -> policy.requireOpen(new UserId(USER), ROOM_ID))
+                    .isInstanceOf(RoomChatClosedException.class);
+        }
+
+        @Test
+        @DisplayName("모집 중이면 시작 시각이 지났어도 막지 않는다")
+        void matchingPastStartStaysOpen() {
+            // given -> 마감이 빠진 방을 어떻게 닫을지는 정하지 않았다(D-99) — 채팅은 상태대로 둔다
+            givenStatusAt(RunningRoomType.MATCH, RunningRoomStatus.MATCHING, LocalDateTime.now().minusMinutes(1));
+
+            // when & then
+            assertThatCode(() -> policy.requireOpen(new UserId(USER), ROOM_ID)).doesNotThrowAnyException();
+        }
+    }
+
+    private void givenStatusAt(RunningRoomType type, RunningRoomStatus roomStatus, LocalDateTime startAt) {
+        given(loadUserStatusPort.loadStatus(new UserId(USER)))
+                .willReturn(Optional.of(new UserStatusRow(ROOM_ID, type, roomStatus, startAt, 5_000)));
     }
 }

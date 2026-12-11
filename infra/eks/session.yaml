@@ -1,0 +1,104 @@
+# 러닝 세션 앱 + 세션 Redis. 엔진 스위치가 LEGACY라 트래픽을 받지 않고 떠 있기만 한다(Kafka 구독도 끔).
+# 세션 Redis를 클러스터 안에 둔 것은 임시다 — docs/msa/eks.md는 EC2에 둔다(D-48). SESSION으로 켜기 전에 옮긴다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: running-session
+  namespace: runiverse
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: session-redis
+  namespace: runiverse
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: session-redis }
+  template:
+    metadata:
+      labels: { app: session-redis }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: redis
+          image: redis:7
+          command: ["sh", "-c", 'exec redis-server --requirepass "$REDIS_PASSWORD"']
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: running-session, key: REDIS_PASSWORD } }
+          ports: [{ containerPort: 6379 }]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: session-redis
+  namespace: runiverse
+spec:
+  selector: { app: session-redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: running-session
+  namespace: runiverse
+spec:
+  replicas: 1
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: running-session }
+  template:
+    metadata:
+      labels: { app: running-session }
+    spec:
+      serviceAccountName: running-session
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      containers:
+        - name: app
+          image: ${SESSION_IMAGE}
+          ports: [{ containerPort: 8090 }]
+          envFrom: [{ secretRef: { name: running-session } }]
+          env:
+            - { name: REDIS_HOST, value: session-redis }
+            - { name: REDIS_PORT, value: "6379" }
+            # 엔진 스위치를 SESSION으로 켜기 전에 "true"로 바꾼다
+            - { name: KAFKA_CONSUMER_ENABLED, value: "false" }
+          volumeMounts:
+            - { name: kafka-ca, mountPath: /app/config, readOnly: true }
+          resources:
+            requests: { cpu: 500m, memory: 1536Mi }
+            limits: { memory: 1536Mi }
+          securityContext: { allowPrivilegeEscalation: false }
+          startupProbe:
+            httpGet: { path: /api/v1/actuator/health/readiness, port: 8090 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /api/v1/actuator/health/readiness, port: 8090 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/actuator/health/liveness, port: 8090 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+      volumes:
+        - name: kafka-ca
+          secret: { secretName: kafka-ca }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: running-session
+  namespace: runiverse
+spec:
+  selector: { app: running-session }
+  ports: [{ port: 8090, targetPort: 8090 }]

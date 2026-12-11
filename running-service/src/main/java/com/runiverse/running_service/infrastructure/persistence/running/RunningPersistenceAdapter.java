@@ -36,7 +36,9 @@ import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatu
 import com.runiverse.running_service.domain.running.room.RunningRoom.InvitationDraft;
 import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
+import com.runiverse.running_service.domain.running.room.vo.RoomInvitationStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -204,6 +206,86 @@ public class RunningPersistenceAdapter implements CreateRunningPlayerPort, Creat
         RunningPlayerJpaEntity entity = entityManager.find(RunningPlayerJpaEntity.class, playerId);
         entity.changeStatus(player.getStatus());
         entity.changeDeletedAt(player.getDeletedAt().orElse(null));
+    }
+
+    // 결과 반영의 쓰기들은 벌크 UPDATE다 — 애그리거트를 올려 덮지 않고 그 칼럼만 고친다.
+    // 벌크라 @UpdateTimestamp가 돌지 않아 updated_at을 직접 적는다
+    @Override
+    public void writeResultStatus(RunningPlayerId runningPlayerId, RunningPlayerStatus status, LocalDateTime now) {
+        entityManager.createQuery("""
+                        UPDATE RunningPlayerJpaEntity player
+                        SET player.status = :status, player.updatedAt = :now
+                        WHERE player.runningPlayerId = :playerId
+                        """)
+                .setParameter("status", status)
+                .setParameter("now", now)
+                .setParameter("playerId", runningPlayerId.value())
+                .executeUpdate();
+    }
+
+    // 이미 끝난 신청 · 이미 끊긴 배정 행은 그대로 둔다 — deleted_at은 한 번 찍히면 바뀌지 않는다(erd)
+    @Override
+    public void releaseSeat(RunningRoomId runningRoomId, UserId userId, RunningPlayerId runningPlayerId,
+                            LocalDateTime now) {
+        entityManager.createQuery("""
+                        UPDATE RunningPlayerJpaEntity player
+                        SET player.deletedAt = :now, player.updatedAt = :now
+                        WHERE player.runningPlayerId = :playerId
+                          AND player.deletedAt IS NULL
+                        """)
+                .setParameter("now", now)
+                .setParameter("playerId", runningPlayerId.value())
+                .executeUpdate();
+        entityManager.createQuery("""
+                        UPDATE RunningRoomSessionJpaEntity session
+                        SET session.connected = false, session.updatedAt = :now
+                        WHERE session.room.runningRoomId = :roomId
+                          AND session.userId = :userId
+                          AND session.runningPlayerId = :playerId
+                          AND session.connected = true
+                        """)
+                .setParameter("now", now)
+                .setParameter("roomId", runningRoomId.value())
+                .setParameter("userId", userId.value())
+                .setParameter("playerId", runningPlayerId.value())
+                .executeUpdate();
+    }
+
+    // 받는 사람의 행은 보낸 사람별로 여러 개다 — 수락한 행을 모두 함께 바꿔 '같은 받는 사람의 행은 늘 같은 상태'를 지킨다
+    @Override
+    public void markInvitationLeft(RunningRoomId runningRoomId, UserId inviteeId, LocalDateTime now) {
+        entityManager.createQuery("""
+                        UPDATE RunningRoomInvitationJpaEntity invitation
+                        SET invitation.status = :left, invitation.updatedAt = :now
+                        WHERE invitation.room.runningRoomId = :roomId
+                          AND invitation.inviteeId = :inviteeId
+                          AND invitation.status = :accepted
+                        """)
+                .setParameter("left", RoomInvitationStatus.LEFT)
+                .setParameter("now", now)
+                .setParameter("roomId", runningRoomId.value())
+                .setParameter("inviteeId", inviteeId.value())
+                .setParameter("accepted", RoomInvitationStatus.ACCEPTED)
+                .executeUpdate();
+    }
+
+    // 끝 상태는 되돌리지 않는다 — 조건을 문장에 넣어 이미 닫힌 방은 0행이다
+    @Override
+    public boolean closeIfOpen(RunningRoomId runningRoomId, RunningRoomStatus status, LocalDateTime closedAt,
+                               LocalDateTime now) {
+        int updated = entityManager.createQuery("""
+                        UPDATE RunningRoomJpaEntity room
+                        SET room.status = :status, room.closeAt = :closedAt, room.updatedAt = :now
+                        WHERE room.runningRoomId = :roomId
+                          AND room.status NOT IN :terminal
+                        """)
+                .setParameter("status", status)
+                .setParameter("closedAt", closedAt)
+                .setParameter("now", now)
+                .setParameter("roomId", runningRoomId.value())
+                .setParameter("terminal", List.of(RunningRoomStatus.FINISHED, RunningRoomStatus.CANCELLED))
+                .executeUpdate();
+        return updated == 1;
     }
 
     // deleted_at을 보지 않는다 — 이미 종료된 참가자도 찾아야 RUNNING_FINISH가 멱등이 된다.

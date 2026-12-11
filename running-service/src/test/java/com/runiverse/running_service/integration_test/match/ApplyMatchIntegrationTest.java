@@ -156,7 +156,8 @@ public class ApplyMatchIntegrationTest extends IntegrationTestSupport {
                 new MatchSlotPolicy(MATCH_PROPERTIES),
                 roomInfoAssembler,
                 roomChatPresenceWriter,
-                eventPublisher
+                eventPublisher,
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
     }
 

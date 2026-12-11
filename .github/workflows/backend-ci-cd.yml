@@ -29,6 +29,33 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다.
       - name: Checkout backend
         uses: actions/checkout@v6
+        with:
+          # 경계 검사가 기준 커밋(legacy-engine.txt의 @baseline)과 비교한다 — 이력이 다 있어야 한다
+          fetch-depth: 0
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
+
+      # 경계 검사 3 — 새 파일이 옛 엔진(M8에 지움)을 쓰면 실패한다. dev로 가는 PR은 local-ci가 돌지 않아 여기서 한 번 더 본다
+      - name: Check legacy engine boundary
+        working-directory: .
+        run: python3 .claude/skills/spec-check/scripts/check_legacy_engine.py
+
+      # 경계 검사 5 — 한 서비스의 SQL · JPQL이 다른 서비스 DB에만 있는 테이블을 쓰면 실패한다
+      - name: Check DB boundary
+        working-directory: .
+        run: python3 .claude/skills/spec-check/scripts/check_db_boundary.py
+
+      # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
+      - name: Check sync call allowlist
+        working-directory: .
+        run: python3 .claude/skills/spec-check/scripts/check_sync_calls.py
+
+      # 병행 유지 3 — 세션이 복사한 끝내기 계산 클래스는 패키지 이름만 빼고 메인과 같다(의도한 차이는 스크립트 목록에 결정 번호와 함께)
+      - name: Check engine copies
+        working-directory: .
+        run: python3 .claude/skills/spec-check/scripts/check_engine_copies.py
 
       # java 21 설치
       - name: Set up Java 21
@@ -46,6 +73,39 @@ jobs:
         run: chmod +x gradlew
 
       # 단위 테스트 진행
+      - name: Run unit tests
+        run: ./gradlew test --no-daemon
+
+  # 러닝 세션 서버 단위 테스트 — 별도 Gradle 프로젝트라 따로 돈다(D-78). 메인 테스트와 나란히 돈다
+  running-session-service-test:
+    name: running-session-service 테스트 진행
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        working-directory: running-session-service
+
+    steps:
+      - name: Checkout backend
+        uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            running-session-service/*.gradle*
+            running-session-service/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Grant execute permission for Gradle
+        run: chmod +x gradlew
+
       - name: Run unit tests
         run: ./gradlew test --no-daemon
 
@@ -67,6 +127,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다
       - name: Checkout backend
         uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
 
       # java 21 설치
       - name: Set up Java 21
@@ -120,11 +184,17 @@ jobs:
 
   # E2E 테스트 진행
   runiverse-backend-e2e-test:
-    name: running-service E2E 테스트 진행
-    needs: runiverse-backend-docker-build
+    name: running-service E2E 테스트 진행 (${{ matrix.engine }})
+    needs: [runiverse-backend-docker-build, running-session-service-test]
     runs-on: ubuntu-24.04
-    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다
-    timeout-minutes: 20
+    # 두 구성 — LEGACY는 지금 운영 모양(세션 앱 없음 · 스위치 LEGACY), SESSION은 두 앱과 세션 엔진(D-133).
+    # 하나가 실패해도 다른 구성의 결과는 끝까지 본다
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [LEGACY, SESSION]
+    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다. SESSION은 로컬에서도 테스트만 13분 걸린다
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: e2e_test
@@ -132,6 +202,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다
       - name: Checkout backend
         uses: actions/checkout@v6
+      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
+      - name: Use Maven Central mirror
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
       # e2e_test는 자체 래퍼 없이 running-service의 gradlew를 빌려 쓴다
       - name: Set up Java 21
         uses: actions/setup-java@v5
@@ -143,6 +217,8 @@ jobs:
             e2e_test/*.gradle*
             running-service/*.gradle*
             running-service/gradle/wrapper/gradle-wrapper.properties
+            running-session-service/*.gradle*
+            running-session-service/gradle/wrapper/gradle-wrapper.properties
       # 도커 빌드 컨텍스트에 들어갈 실행 가능한 jar (aws에 ECR의 권한이 push 뿐임으로 이를 유지하자)
       - name: Build bootJar
         working-directory: running-service # 통째로 뒤집어 쓰는 것임으로 이걸 쓰는 순간 root를 기준으로 진행
@@ -152,15 +228,25 @@ jobs:
       - name: Build E2E image
         working-directory: running-service
         run: docker build --tag runiverse-backend:e2e .
+      # 러닝 세션 서버도 같은 방식으로 굽는다 — 태그는 run-e2e.sh의 기본값과 같아야 한다.
+      # 세션을 다른 저장소로 옮긴 뒤(M6)에는 그 저장소가 올린 이미지를 E2E_SESSION_IMAGE로 받는다
+      - name: Build session bootJar
+        working-directory: running-session-service
+        run: ./gradlew bootJar -x test --no-daemon
+      - name: Build session E2E image
+        working-directory: running-session-service
+        run: docker build --tag running-session-service:e2e .
       # compose 기동 -> 헬스체크 대기 -> 테스트 -> 정리까지 스크립트가 책임진다
       - name: Run E2E tests
+        env:
+          E2E_ENGINE: ${{ matrix.engine }}
         run: ./run-e2e.sh
       # 실패 원인을 워크플로 로그 밖에서도 볼 수 있게 리포트를 남긴다
       - name: Upload E2E test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-report
+          name: e2e-test-report-${{ matrix.engine }}
           path: e2e_test/build/reports/tests/test
 
   # ECR -> Private EC2 배포
@@ -323,8 +409,11 @@ jobs:
           fi
 
           # 기존 컨테이너 제거
-          echo "Removing existing container..."
-          docker rm -f "${CONTAINER_NAME}" || true
+          # rm -f는 SIGTERM 없이 바로 SIGKILL이라 graceful 종료(F9)가 돌지 않는다 — 먼저 stop으로 SIGTERM을 보내고
+          # 앱의 종료 대기(SHUTDOWN_TIMEOUT, 기본 20초)보다 길게 기다린 뒤 지운다
+          echo "Stopping existing container..."
+          docker stop -t 30 "${CONTAINER_NAME}" || true
+          docker rm "${CONTAINER_NAME}" || true
 
           # 새 컨테이너 실행
           echo "Starting new container..."
@@ -332,6 +421,7 @@ jobs:
           docker run -d \
             --name "${CONTAINER_NAME}" \
             --restart unless-stopped \
+            --stop-timeout 30 \
             --network host \
             --env-file "${ENV_FILE}" \
             -v "${KAFKA_CA_FILE}:${KAFKA_CA_MOUNT}:ro" \
@@ -388,6 +478,7 @@ jobs:
               docker run -d \
                 --name "${CONTAINER_NAME}" \
                 --restart unless-stopped \
+                --stop-timeout 30 \
                 --network host \
                 --env-file "${ENV_FILE}" \
                 -v "${KAFKA_CA_FILE}:${KAFKA_CA_MOUNT}:ro" \

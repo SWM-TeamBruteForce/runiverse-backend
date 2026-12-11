@@ -1,0 +1,90 @@
+# 메인 앱 — 지금 운영 이미지를 그대로 띄운다. 환경 변수는 Secret main-api(secrets.sh)에서 받는다
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: runiverse
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: main-api
+  namespace: runiverse
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-api
+  namespace: runiverse
+spec:
+  replicas: 2
+  minReadySeconds: 10
+  # 새 파드가 준비된 뒤에 옛 파드를 내린다
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: main-api }
+  template:
+    metadata:
+      labels: { app: main-api }
+    spec:
+      serviceAccountName: main-api
+      automountServiceAccountToken: false
+      # preStop 15초 + 앱 graceful 20초 + 강제 종료 워커 20초보다 길게
+      terminationGracePeriodSeconds: 60
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: main-api }
+      containers:
+        - name: app
+          image: ${MAIN_IMAGE}
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: main-api } }]
+          resources:
+            requests: { cpu: 500m, memory: 1536Mi }
+            limits: { memory: 1536Mi }
+          securityContext: { allowPrivilegeEscalation: false }
+          # 기동이 20초 넘게 걸린다 — 다 뜰 때까지 최대 5분 기다린다
+          startupProbe:
+            httpGet: { path: /api/v1/actuator/health/readiness, port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /api/v1/actuator/health/readiness, port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/actuator/health/liveness, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            # ALB가 이 파드를 뺄 때까지 요청을 계속 받는다
+            preStop: { sleep: { seconds: 15 } }
+          volumeMounts:
+            - { name: kafka-ca, mountPath: /app/config, readOnly: true }
+      volumes:
+        - name: kafka-ca
+          secret: { secretName: kafka-ca }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-api
+  namespace: runiverse
+spec:
+  selector: { app: main-api }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: main-api
+  namespace: runiverse
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: main-api }

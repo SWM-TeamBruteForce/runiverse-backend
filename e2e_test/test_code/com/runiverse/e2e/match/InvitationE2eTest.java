@@ -185,7 +185,14 @@ class InvitationE2eTest extends E2eTestSupport {
         assertThat(soloInvite.status()).isEqualTo(409);
         assertThat(soloInvite.text("code")).isEqualTo("INVITEE_RUNNING");
         assertThat(soloInvite.text("message")).isEqualTo("지금 러닝 중인 친구입니다.");
-        assertThat(post("/match-rooms/leave", null, solo.accessToken()).status()).isEqualTo(204);
+        // 세션 엔진에선 솔로 방이 열리자마자 확정이라 메인에서 나갈 수 없다. 옛 엔진은 메인이 나가기를 받는다
+        Response soloLeave = post("/match-rooms/leave", null, solo.accessToken());
+        if (isSessionEngine()) {
+            assertThat(soloLeave.status()).isEqualTo(409);
+            assertThat(soloLeave.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
+        } else {
+            assertThat(soloLeave.status()).isEqualTo(204);
+        }
 
         // 2. 초대받은 뒤 자기 방을 열었다 — 수락이 막히고 초대는 대기로 남는다
         openRoom(later);
@@ -243,6 +250,7 @@ class InvitationE2eTest extends E2eTestSupport {
 
         // then
         assertThat(deleted.status()).isEqualTo(204);
+        awaitAccountDeleted(friend);
         assertThat(post("/auth/login",
                 Map.of("email", friend.email(), "password", friend.password())).status()).isEqualTo(401);
     }
@@ -265,7 +273,7 @@ class InvitationE2eTest extends E2eTestSupport {
             hostStream.await("INVITE_ROOM_ENTRANCE");
 
             // when - 1. 방에 있던 사람이 탈퇴한다 — 나가기처럼 참가자에서 빠진다
-            assertThat(delete("/users/me", joined.accessToken()).status()).isEqualTo(204);
+            deleteAccountAndAwait(joined);
 
             // then
             Map<String, Object> afterDelete = hostStream.await("INVITE_ROOM_UPDATED");
@@ -276,7 +284,7 @@ class InvitationE2eTest extends E2eTestSupport {
         }
 
         // when - 2. 대기 중이던 사람이 탈퇴한다 — 받은 초대 행이 함께 지워진다
-        assertThat(delete("/users/me", pending.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(pending);
 
         // then -> 다시 연결한 스냅샷의 현황에서 빠진다
         try (SseStream hostStream = openMatchStream(host.accessToken())) {
@@ -308,13 +316,13 @@ class InvitationE2eTest extends E2eTestSupport {
         assertThat(invite(leaver, leaverRoom, friend).status()).isEqualTo(204);
 
         // when -> 혼자인 자기 방을 나가며 탈퇴한다 — 방이 닫혀 친구가 받은 초대가 만료된다
-        assertThat(delete("/users/me", leaver.accessToken()).status()).isEqualTo(204);
+        deleteAccountAndAwait(leaver);
 
         // then
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT status FROM running_room_invitations WHERE invitee_id = '%s';
                 """.formatted(leaver.userId()))).isEmpty();
-        assertThat(querySql("""
+        assertThat(queryMainDb("""
                 SELECT status FROM running_room_invitations WHERE inviter_id = '%s';
                 """.formatted(leaver.userId()))).containsExactly("EXPIRED");
         assertThat(post("/match-rooms/leave", null, declinedHost.accessToken()).status()).isEqualTo(204);

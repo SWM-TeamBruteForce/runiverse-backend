@@ -1,0 +1,49 @@
+{
+  "topic": "running-room.result",
+  "key": "125",
+  "headers": { "id": "01a1ee0f-4fee-7741-a7b1-7eeb86bb36a3" },
+  "value": {
+    "schema_version": 1,
+    "event_type": "PARTICIPANT_RESULT",
+    "running_room_id": 125,
+    "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+    "running_player_id": 301,
+    "end_reason": "COMPLETED",
+    "final_status": "COMPLETED",
+    "cooldown_until": null,
+    "record": {
+      "running_record_id": 1000001,
+      "finalized_at": "2026-12-01T21:42:10+09:00",
+      "start_at": "2026-12-01T21:00:03+09:00",
+      "end_at": "2026-12-01T21:41:55+09:00",
+      "total_distance": 5000,
+      "total_duration": 2512,
+      "avg_pace": 502,
+      "avg_cadence": 168,
+      "total_elevation_gain": 22,
+      "total_calories": 310,
+      "weather_code": 61,
+      "temperature": 15.0,
+      "gps_track_key": "gps-tracks/01a0f2d4-6180-7000-8000-446655440000/125/2026-12-01.json",
+      "segments": [
+        { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@" },
+        { "running_segment_id": 1000004, "segment_number": 2, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
+      ],
+      "splits": {
+        "running_segment_id": [1000003, 1000003, 1000004],
+        "split_number": [1, 2, 3],
+        "distance": [10, 11, 12],
+        "duration": [4, 5, 6],
+        "avg_pace": [400, 454, 500],
+        "avg_cadence": [168, 170, null],
+        "elevation_change": [null, 1, -1],
+        "calories": [1, 1, 2],
+        "route_start_index": [0, 1, 0],
+        "route_end_index": [1, 2, 0],
+        "start_at": ["2026-12-01T21:00:03+09:00", "2026-12-01T21:00:07+09:00", "2026-12-01T21:20:00+09:00"],
+        "end_at": ["2026-12-01T21:00:07+09:00", "2026-12-01T21:00:12+09:00", "2026-12-01T21:20:06+09:00"]
+      }
+    },
+    "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
+  }
+}

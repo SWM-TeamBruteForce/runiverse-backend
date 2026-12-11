@@ -146,7 +146,8 @@ public class MatchStreamIntegrationTest extends IntegrationTestSupport {
                 new MatchSlotPolicy(MATCH_PROPERTIES),
                 roomInfoAssembler,
                 roomChatPresenceWriter,
-                eventPublisher
+                eventPublisher,
+                anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
         // 공용 채널은 보낸 인스턴스도 듣는다 — 인스턴스가 하나라 대체 알림은 곧바로 자기에게 돌아온다
         CloseSupersededMatchStreamHandler supersedeHandler =

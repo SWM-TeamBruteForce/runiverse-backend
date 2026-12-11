@@ -7,6 +7,9 @@ import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+import java.util.Optional;
+
 @Component
 @RequiredArgsConstructor
 public class RunningForceFinishExecutor implements ScheduledJobExecutor {
@@ -19,8 +22,9 @@ public class RunningForceFinishExecutor implements ScheduledJobExecutor {
     }
 
     @Override
-    public void execute(JobTarget target) {
-        forceFinishRunningRoomUsecase.handle(
+    public Optional<LocalDateTime> execute(JobTarget target) {
+        // 뛰던 사람이 남았으면 그 시각으로 다시 건다 — 다 끝난 것을 본 알람만 완료로 적는다(D-83)
+        return forceFinishRunningRoomUsecase.handle(
                 new ForceFinishRunningRoomCommand(target.idAsLong()));
     }
 }

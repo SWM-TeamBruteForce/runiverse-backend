@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 // 음악 생성 완료 이벤트를 받는다 — 형식 검사·Command 변환은 RecordCardMusicGeneratedMessageMapper가 하고 usecase를 부른다.
 // 계약 위반은 Mapper가 건너뛴다 — 다시 받아도 계속 실패해 파티션이 멈추기 때문이다.
 // usecase의 예외(DB 오류)는 그대로 올린다 — 오프셋을 커밋하지 않아 다시 받는다(오류 처리기는 KafkaConsumerConfig).
-// 로컬·E2E는 브로커에 닿지 않아 kafka.consumer.enabled=false로 이 빈을 만들지 않는다
+// 로컬은 브로커에 닿지 않아 kafka.consumer.enabled=false로 이 빈을 만들지 않는다(E2E는 평문 브로커로 켜지만 AI 서버가 없어 이 토픽엔 오지 않는다)
 @Component
 @ConditionalOnBooleanProperty("kafka.consumer.enabled")
 @RequiredArgsConstructor

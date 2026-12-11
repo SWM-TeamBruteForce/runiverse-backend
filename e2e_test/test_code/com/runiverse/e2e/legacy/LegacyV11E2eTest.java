@@ -134,7 +134,7 @@ class LegacyV11E2eTest extends E2eTestSupport {
         assertThat(get(slotsPath, user.accessToken(), APP_1_1_1).status()).isEqualTo(200);
 
         // when - 운영이 할 일과 같은 SQL이다. 캐시 없이 매 요청 읽어 다음 요청부터 걸린다
-        executeSql("UPDATE app_versions SET minimum_version = '1.2.0' WHERE platform = 'ANDROID';");
+        executeMainDb("UPDATE app_versions SET minimum_version = '1.2.0' WHERE platform = 'ANDROID';");
         try {
             // then
             Response blocked = get(slotsPath, user.accessToken(), APP_1_1_1);
@@ -144,7 +144,7 @@ class LegacyV11E2eTest extends E2eTestSupport {
                     .isEqualTo(200);
         } finally {
             // 다른 테스트가 1.1.0 헤더로 통과를 확인한다(sql/app-versions.sql) — 시드 값으로 되돌린다
-            executeSql("UPDATE app_versions SET minimum_version = '1.1.0' WHERE platform = 'ANDROID';");
+            executeMainDb("UPDATE app_versions SET minimum_version = '1.1.0' WHERE platform = 'ANDROID';");
         }
     }
 

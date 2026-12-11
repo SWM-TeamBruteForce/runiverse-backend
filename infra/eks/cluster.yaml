@@ -1,0 +1,42 @@
+# EKS 클러스터 — 지금 운영 VPC의 사설 서브넷에 만든다. 계정 번호 · 주소는 실행할 때 채운다(README.md).
+# 노드는 Auto Mode가 필요할 때 띄운다(docs/msa/eks.md D-77)
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: runiverse
+  region: ap-northeast-2
+  version: "1.36"
+upgradePolicy:
+  supportType: STANDARD
+autoModeConfig:
+  enabled: true
+vpc:
+  id: ${VPC_ID}
+  subnets:
+    private:
+      ap-northeast-2b: { id: "${SUBNET_B}" }
+      ap-northeast-2c: { id: "${SUBNET_C}" }
+  clusterEndpoints:
+    publicAccess: true
+    privateAccess: true
+  publicAccessCIDRs: ["${ADMIN_CIDR}"]
+accessConfig:
+  authenticationMode: API
+iam:
+  # 앱이 S3 · SES에 접근하는 권한 — 지금 운영 EC2 역할에 붙은 정책을 그대로 쓴다
+  podIdentityAssociations:
+    - namespace: runiverse
+      serviceAccountName: main-api
+      roleName: runiverse-eks-main-api
+      permissionPolicyARNs:
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-user-assets-s3-access-policy
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-record-cards-s3-card-policy
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-gps-tracks-s3-track-policy
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-ai-music-s3-read-policy
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-ses-send
+    - namespace: runiverse
+      serviceAccountName: running-session
+      roleName: runiverse-eks-running-session
+      permissionPolicyARNs:
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-user-assets-s3-access-policy
+        - arn:aws:iam::${ACCOUNT_ID}:policy/runiverse-deploy-gps-tracks-s3-track-policy

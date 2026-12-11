@@ -1,6 +1,10 @@
 package com.runiverse.running_service.unit_test.user.application;
 
 import com.github.f4b6a3.uuid.UuidCreator;
+import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
+import com.runiverse.running_service.application.common.port.out.LockUserPort;
+import com.runiverse.running_service.application.common.port.out.PlayerProfile;
+import com.runiverse.running_service.application.user.port.out.PublishUserChangedPort;
 import com.runiverse.running_service.application.user.command.nickname.ChangeNicknameCommand;
 import com.runiverse.running_service.application.user.command.nickname.ChangeNicknameHandler;
 import com.runiverse.running_service.application.user.command.nickname.ChangeNicknameResult;
@@ -17,16 +21,20 @@ import com.runiverse.running_service.domain.common.vo.UserId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -46,6 +54,15 @@ public class ChangeNicknameHandlerTest {
 
     @Mock
     private UpdateNicknamePort updateNicknamePort;
+
+    @Mock
+    private LockUserPort lockUserPort;
+
+    @Mock
+    private LoadPlayerProfilesPort loadPlayerProfilesPort;
+
+    @Mock
+    private PublishUserChangedPort publishUserChangedPort;
 
     @InjectMocks
     private ChangeNicknameHandler handler;
@@ -144,5 +161,42 @@ public class ChangeNicknameHandlerTest {
         assertThatThrownBy(() -> handler.handle(new ChangeNicknameCommand(userId, null)))
                 .isInstanceOf(NicknameRequiredException.class);
         verifyNoInteractions(loadNicknamePort, checkNicknameDuplicatePort, updateNicknamePort);
+    }
+
+    @Test
+    @DisplayName("닉네임을 바꾸면 사용자를 잠그고, 바뀐 뒤 프로필 전체를 다시 읽어 러닝 세션에 알린다")
+    void publishesUserChangedAfterUpdate() {
+        // given
+        UUID userId = UuidCreator.getTimeOrderedEpoch();
+        given(loadNicknamePort.loadNickname(new UserId(userId)))
+                .willReturn(Optional.of(new Nickname(CURRENT_NICKNAME)));
+        given(checkNicknameDuplicatePort.existsByNickname(new Nickname(NEW_NICKNAME))).willReturn(false);
+        given(loadPlayerProfilesPort.loadProfiles(List.of(userId))).willReturn(Map.of(userId,
+                new PlayerProfile(userId, NEW_NICKNAME, "profiles/a.jpg", null)));
+
+        // when
+        handler.handle(new ChangeNicknameCommand(userId, NEW_NICKNAME));
+
+        // then -> 사진 key도 함께 싣는다(바뀐 칸만이 아니라 지금 상태 전체, 14-2)
+        InOrder order = inOrder(lockUserPort, updateNicknamePort,
+                publishUserChangedPort);
+        order.verify(lockUserPort).lock(new UserId(userId));
+        order.verify(updateNicknamePort).updateNickname(new UserId(userId), new Nickname(NEW_NICKNAME));
+        order.verify(publishUserChangedPort).publishChanged(new UserId(userId), NEW_NICKNAME, "profiles/a.jpg");
+    }
+
+    @Test
+    @DisplayName("닉네임이 그대로면 러닝 세션에 알리지 않는다")
+    void doesNotPublishWhenUnchanged() {
+        // given
+        UUID userId = UuidCreator.getTimeOrderedEpoch();
+        given(loadNicknamePort.loadNickname(new UserId(userId)))
+                .willReturn(Optional.of(new Nickname(CURRENT_NICKNAME)));
+
+        // when
+        handler.handle(new ChangeNicknameCommand(userId, CURRENT_NICKNAME));
+
+        // then
+        verifyNoInteractions(publishUserChangedPort);
     }
 }

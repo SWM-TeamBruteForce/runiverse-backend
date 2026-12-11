@@ -1,6 +1,6 @@
 # Runiverse API 명세서
 
-> 구성: 엔드포인트 목록(색인) → 상세 명세 0~13. API 표면 규칙은 `api-convention.md`, 데이터 기준은 `erd.md`를 따른다.
+> 구성: 엔드포인트 목록(색인) → 상세 명세 0~14. API 표면 규칙은 `api-convention.md`, 데이터 기준은 `erd.md`를 따른다.
 
 ---
 
@@ -201,6 +201,18 @@
 | # | Method | Path | 설명 |
 |---|--------|------|------|
 | 75 | POST | `/api/v1/admin/push-campaigns/{pushCampaignId}/send` | 공지 푸시 발송 — SQL로 넣어 둔 캠페인을 한 번만 보낸다, 관리자 키 인증 |
+
+### 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부 — 앱은 부르지 않는다)
+
+`제안` — 러닝 세션 분리(M2–M3)에서 만든다. 아직 구현 전이다.
+
+| 토픽 | 방향 | 이벤트 |
+|---|---|---|
+| `{env}.running-room.confirmed` | 메인 → 세션 | 방 확정 (14-1) |
+| `{env}.user.changed` | 메인 → 세션 | 사용자 변경 (14-2) |
+| `{env}.running-room.result` | 세션 → 메인 | 참가자 결과 (14-3) · 방 콤보 (14-4) |
+| `{env}.account-cleanup.requested` | 메인 → 세션 | 탈퇴 정리 요청 (14-5) |
+| `{env}.account-cleanup.completed` | 세션 → 메인 | 탈퇴 정리 완료 (14-6) |
 
 **합계: REST 77개 + SSE 스트림 2개(매칭 이벤트 9종 · 앱 이벤트 3종) + WebSocket 채널 1개(메시지 9종 + ack 2종 + 헬스 체크 2종)**
 
@@ -572,6 +584,8 @@
 }
 ```
 
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 비밀번호가 맞은 뒤에 본다 — 틀리면 위 401이다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 불필요
 
 ### 1-5. `POST /api/v1/auth/oauth/google` — 구글 로그인 (ID 토큰)
@@ -634,6 +648,8 @@
   "message": "소셜 로그인에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."
 }
 ```
+
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -701,6 +717,8 @@
   "message": "소셜 로그인에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."
 }
 ```
+
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -771,6 +789,8 @@
 }
 ```
 
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 불필요
 
 ### 소셜 로그인 미지원 provider — `POST /api/v1/auth/oauth/{provider}`
@@ -819,6 +839,8 @@
   "message": "리프레시 토큰이 유효하지 않습니다. 다시 로그인해 주세요."
 }
 ```
+
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 탈퇴가 refresh를 지우기 직전에 읽은 요청이 여기까지 올 수 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요 (refreshToken 자체가 자격증명)
 
@@ -1276,6 +1298,8 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 }
 ```
 
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 필요
 
 ### 4-2. `POST /api/v1/match-rooms/{runningRoomId}/invitations` — 친구 초대
@@ -1353,6 +1377,8 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 }
 ```
 
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 필요
 
 ### 4-4. `POST /api/v1/match-rooms/{runningRoomId}/invitations/decline` — 초대 거절
@@ -1395,6 +1421,8 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 - **에러 (409 Conflict)**
   - `RUNNING_ALREADY_IN_PROGRESS` — 진행 중인 러닝이나 활성 매칭 신청이 있다
   - `ONBOARDING_NOT_COMPLETED` — 온보딩 전이라 쓸 페이스가 없다
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 필요
 
 **솔로는 SSE를 사용하지 않는다.** POST 응답으로 `MATCHED` 방 ID를 받은 뒤 WS에 연결해 `RUNNING_START`를 보내고 `RUNNING_STARTED` ack를 받는다 — 카운트다운만 건너뛸 뿐 매칭과 같은 순서이며, 보내는 메시지도 똑같다.
@@ -1599,6 +1627,8 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 ```
 
 - 페이스를 입력받지 않고 온보딩 값을 쓰기 때문에, 값이 없으면 매칭 조건을 만들 수 없어 신청을 받지 않는다
+- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+
 - **인증**: 필요
 
 #### `POST /api/v1/match-rooms/leave` — 매칭 취소·방 나가기 (겸용)
@@ -1610,6 +1640,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   - 대기 중(마감 전) = 대기 취소(`status=MATCHED_LEFT_NO_PENALTY` + `deleted_at` 기록). **본인이 마지막 참가자였으면 방도 `CANCELLED`**. 제재 없음
   - **분기는 방의 `status`가 아니라 모집 마감 시각으로 한다** — 마감이 지났는데 스케줄러가 아직 `MATCHING`을 안 닫은 틈에 나가면 제재를 피할 수 있기 때문이다
   - **러닝이 시작된 뒤(`status='RUNNING'`)에는 이 API를 쓸 수 없다** — `409 MATCH_ALREADY_STARTED`. 종료는 WS `RUNNING_FINISH`가 맡으며, 여기서 끊으면 GPS 트랙과 기록이 저장되지 않는다
+  - **러닝 세션 서버가 맡은 방은 확정 뒤 이 API로 나갈 수 없다** — 엔진 스위치가 세션이고 방이 `MATCHING`을 지났으면(혼자 달리기는 만들자마자) `409 MATCH_LEAVE_UNAVAILABLE`. 운영 스위치가 옛 엔진인 동안은 나오지 않는다 — 세션에서는 러닝 WS `RUNNING_LEAVE`(5-C)로 나간다(D-113 · D-123)
   - 확정 후(`MATCHED`) = 이탈(`status=MATCHED_LEFT_PENALTY` 또는 `MATCHED_LEFT_NO_PENALTY`, `deleted_at` 기록). 제재 대상 여부는 **이 시점에 모집 마감(`start_at - 오프셋`)과 `current_player_count`로 판정해 값에 굳힌다** — 혼자 남은 방(`1`)에서 나가면 마감이 지났어도 면제다. **초대 방(`type='INVITE'`)은 언제나 `MATCHED_LEFT_NO_PENALTY`다.** 쿨다운이 걸리는 경우에만 클라는 나가기 전에 그 사실을 안내한다
   - 남은 인원에게는 `MATCH_ROOM_UPDATED`(초대 방은 `INVITE_ROOM_UPDATED`)를 스트림으로 발신한다. **혼자 남아도 방은 취소하지 않는다**
 - **시각으로 취소를 차단하지 않는다.** 시작 직전까지 호출할 수 있고 늦은 이탈은 쿨다운으로 다룬다
@@ -1629,6 +1660,15 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 {
   "code": "MATCH_ALREADY_STARTED",
   "message": "이미 시작된 러닝은 취소할 수 없습니다."
+}
+```
+
+- **에러 (409 Conflict)**: 러닝 세션 서버가 맡은 방이라 메인에서 나갈 수 없다(위 「러닝 세션 서버가 맡은 방」)
+
+```json
+{
+  "code": "MATCH_LEAVE_UNAVAILABLE",
+  "message": "지금은 이 방에서 나갈 수 없습니다."
 }
 ```
 
@@ -1823,11 +1863,11 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **연결**: `wss://.../api/v1/ws/running` + `Authorization: Bearer {accessToken}`
 - **인증 실패**: 업그레이드를 거부하고 **HTTP 401**로 응답한다 — 연결이 서기 전이라 `ERROR` 프레임을 쓸 수 없다. 본문은 REST 에러 포맷과 같다. 클라는 `POST /auth/refresh` 후 재연결하고, 다시 실패하면 재로그인으로 보낸다. 같은 이유로 아래 `ERROR`의 code 목록에는 인증 코드가 없다
 - **토큰은 핸드셰이크에서 한 번만 검증한다** — 연결 유지 중 `accessToken`이 만료돼도 끊지 않는다. 러닝 구간이 토큰 수명보다 길어 만료마다 끊으면 좌표 전달이 그때마다 멈추고 갱신·재연결·재전송 비용이 든다. 재연결은 같은 러닝으로 이어지므로 기록이 갈리지는 않는다. 단 탈퇴하면 서버가 연결을 닫는다(close code `1000`). 탈퇴를 처리한 서버 인스턴스에 붙은 연결만 닫으며, 여러 대로 운영하면 다른 인스턴스의 연결은 남을 수 있다. 토큰이 폐기돼 재연결 핸드셰이크가 401로 막힌다. 클라는 REST용 토큰을 평소대로 갱신하고, 새 토큰은 재연결할 때만 쓴다
-- **중복 연결은 마지막 것만 남긴다** — 같은 사용자의 새 연결이 `RUNNING_START`를 보내면 서버가 기존 연결을 close code `4001`로 닫는다. 기기 전환·앱 재시작 때 이전 소켓이 남아 있을 수 있는데 둘 다 살려두면 같은 `(runningRoomId, userId, sequence)`에 서로 다른 트랙이 섞인다. `4001`을 받은 클라는 재연결하지 않는다 — 다른 기기가 이어받은 것이다
+- **중복 연결은 마지막 것만 남긴다** — 같은 사용자의 새 연결이 `RUNNING_START`(러닝 세션 서버면 확정 뒤 대기 입장 `RUNNING_WAIT`도)를 보내면 서버가 기존 연결을 close code `4001`로 닫는다. 기기 전환·앱 재시작 때 이전 소켓이 남아 있을 수 있는데 둘 다 살려두면 같은 `(runningRoomId, userId, sequence)`에 서로 다른 트랙이 섞인다. `4001`을 받은 클라는 재연결하지 않는다 — 다른 기기가 이어받은 것이다
 - **보낼 메시지가 밀려 한도(운영값)를 넘으면 서버가 close code `4500`으로 닫는다** — 네트워크가 끊긴 것에 가까운 상태라 연결을 정리하고 재연결로 복구한다. `4001`이 아니므로 클라는 평소대로 재연결한다
 - **클라가 보내는 텍스트 메시지 한 건은 운영값(현재 64KB) 이하여야 한다** — 넘으면 서버(WebSocket 컨테이너)가 close code `1009`로 닫는다. 재연결 뒤 로컬 트랙을 다시 보낼 때도 한 번에 몰아 보내지 말고 이 크기 안으로 나눠 보낸다 — 한 번에 보내면 다시 `1009`로 끊겨 재연결·재전송이 되풀이된다
 - **keep-alive**: 클라가 주기적으로 `HEALTH_CHECK`(C→S)를 보내고 서버가 `HEALTH_CHECKED`(S→C)로 응답한다. 둘 다 `data`는 비운다. **유휴 상태가 서버 설정 시간(운영값)을 넘으면 서버가 연결을 닫는다** — 좌표를 계속 보내는 러닝 중에는 별도 신호가 필요 없고, 시작 전 대기 구간에서 의미가 있다. 프록시 유휴 타임아웃을 막는 목적은 SSE와 같다
-- **연결이 끊겨도 러닝은 끝나지 않는다** — 방·참가자 상태는 그대로 두고 재연결을 기다린다. 서버의 강제 종료(매칭 방에만 건다)는 **`start_at`부터 잰 유예**(운영값) 기준이라 연결 상태와 축이 다르다(`running_room_sessions.is_connected`도 방 배정 여부이지 접속 여부가 아니다)
+- **연결이 끊겨도 러닝은 끝나지 않는다** — 방·참가자 상태는 그대로 두고 재연결을 기다린다. 서버의 강제 종료(솔로 방에는 걸지 않는다)는 **`start_at`부터 잰 유예**(운영값) 기준이라 연결 상태와 축이 다르다(`running_room_sessions.is_connected`도 방 배정 여부이지 접속 여부가 아니다)
 - **메시지 공통 형식**
 
 ```json
@@ -1839,10 +1879,10 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 - 봉투 키는 `event`다. 아래 각 메시지 절이 보여주는 JSON은 이 봉투의 `data`에 들어가는 부분이다
 
-- **ack 규칙**: 상태가 걸린 요청에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`
+- **ack 규칙**: 상태가 걸린 요청과 대기 입장에만 — `RUNNING_START`→`RUNNING_STARTED`, `RUNNING_FINISH`→`RUNNING_FINISHED`, `RUNNING_WAIT`→`RUNNING_WAITING`, `RUNNING_LEAVE`→`RUNNING_LEFT`(뒤의 둘은 러닝 세션 서버)
   - **`RUNNING_LOCATION_UPDATE`는 ack 없음**
   - **`RUNNING_FINISHED`는 요청 없이도 온다.** 목표가 있는 방에서 좌표 배치로 확정 거리가 목표를 채우면 서버가 그 자리에서 종료를 확정하고 보낸다(5-D). 클라는 `RUNNING_FINISH`의 ack와 똑같이 처리한다
-  - ack의 `data`는 비운다. 예외는 `RUNNING_STARTED` 하나로, 진입·재연결 화면 복구용 스냅샷을 싣는다(5-C)
+  - ack의 `data`는 비운다. 예외는 `RUNNING_STARTED`(진입·재연결 화면 복구용 스냅샷)와 `RUNNING_WAITING`(대기 화면 참가자 목록)이다(5-C)
 - **`ERROR` (S→C)** — WS 요청 실패 통지. REST 에러 포맷과 동일 계열
 
 ```json
@@ -1867,14 +1907,118 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   | `RUNNING_NOT_STARTED` | `RUNNING_START` 없이 러닝 중 메시지를 보냄 — 형식은 맞지만 서버에 정해진 방이 없다 |
   | `PAUSE_SEGMENT_DECREASED` | `RUNNING_LOCATION_UPDATE`의 `pauseSegment`가 `sequence` 순서를 거슬러 줄었다 — 검증 실패 계열(REST의 400에 해당)이다. 클라 로컬 트랙이 깨졌다는 뜻이라 같은 배치를 다시 보내도 계속 거부된다. 클라는 좌표 전송을 멈추고 사용자에게 알린 뒤 `RUNNING_FINISH`(`forced=true`)로 받은 데까지 기록을 확정한다 |
   | `RUNNING_SESSION_UNAVAILABLE` | 외부 저장소 장애로 세션을 등록하지 못함 — 이 연결로는 러닝 메시지를 처리할 수 없다(참가자 상태는 이미 `RUNNING`일 수 있다). 잠시 뒤 `RUNNING_START`를 다시 보낸다 — 멱등이다 |
-  | `RUNNING_TRACK_UNAVAILABLE` | 외부 저장소 장애로 좌표를 저장하지 못함 — 러닝은 계속된다. 종료(`RUNNING_FINISH`·목표 도달 자동 종료) 중 트랙을 읽지 못한 경우에도 나가며, 이때는 종료가 확정되지 않았으니 잠시 뒤 `RUNNING_FINISH`를 다시 보낸다. `sourceType`으로 갈린다 — `RUNNING_LOCATION_UPDATE`면 다음 배치 차례에 로컬 트랙 전체를 다시 보내고, `RUNNING_FINISH`면 좌표가 아니라 `RUNNING_FINISH`를 다시 보낸다 |
+  | `RUNNING_TRACK_UNAVAILABLE` | 외부 저장소 장애로 좌표를 저장하지 못함 — 러닝은 계속된다. 종료(`RUNNING_FINISH`·목표 도달 자동 종료) 중 트랙을 읽지 못한 경우에도 나가며, 이때 종료는 확정되지 않았다. `sourceType`으로 갈린다 — `RUNNING_LOCATION_UPDATE`면 다음 배치 차례에 로컬 트랙 전체를 다시 보내고, `RUNNING_FINISH`면 좌표가 아니라 `RUNNING_FINISH`를 다시 보내야 확정된다 — 앱은 자동으로 보내지 않고 러닝을 이어 가며 다시 종료하도록 안내한다(사용자가 다시 누른다). 종료는 멱등이라 다시 보내면 확정되거나, 그사이 끝났으면 `RUNNING_FINISHED`를 다시 받는다. 다른 종료(다시 붙기 전 소켓·강제 종료 등)가 같은 러닝을 처리하는 중일 때도 `RUNNING_FINISH`에 이 코드가 나간다 — 처리 방법은 같다. 이때 목표 도달 자동 종료는 `ERROR` 없이 건너뛰고 다음 배치가 다시 판정한다 |
   | `ROOM_NOT_FOUND` | 방 없음 |
   | `NOT_ROOM_PLAYER` | 이 방 참가자가 아님 |
   | `INVALID_ROOM_STATE` | 현재 상태에서 불가한 요청 |
+  | `RUNNING_LEAVE_UNAVAILABLE` | 이미 뛰기 시작한 사람이 `RUNNING_LEAVE`를 보냄 — 그만두려면 `RUNNING_FINISH`(`forced=true`)를 보낸다(러닝 세션 서버, D-123) |
   | `ONBOARDING_NOT_COMPLETED` | 종료(`RUNNING_FINISH`·목표 도달 자동 종료) 처리 중 온보딩 정보가 없음 — 자동 종료면 `sourceType`이 `RUNNING_LOCATION_UPDATE`다 |
   | `INTERNAL_SERVER_ERROR` | 예기치 못한 서버 오류 — 러닝은 계속된다. 표에 없는 오류는 이 코드로 마스킹된다 |
 
 - **`ERROR`로는 연결을 끊지 않는다.** 잘못된 메시지 하나 때문에 러닝 전체가 끊기면 안 되므로, 오류를 돌려주고 연결은 유지한다
+
+#### `RUNNING_WAIT` (C→S) — 확정 뒤 대기 입장 (러닝 세션 서버)
+
+```json
+{
+  "runningRoomId": 125
+}
+```
+
+- **러닝 세션 서버가 맡은 방에서만 받는다(D-73 · D-119)** — 앱은 확정 신호(`MATCH_CONFIRMED`, 초대 방은 `status: "MATCHED"`가 실린 `INVITE_ROOM_UPDATED`)를 받으면 러닝 WS에 붙어 이 메시지를 처음 보낸다. 솔로는 보내지 않는다 — 생성 201 뒤 바로 `RUNNING_START`
+- **옛 엔진은 이 메시지를 모른다** — 엔진 전환 전이나 되돌린 뒤에는 `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_WAIT"`)가 온다. 앱은 이것을 옛 서버라는 뜻으로 받아, 지금처럼 매칭 SSE로 대기 화면 · `RUNNING_READY`를 받고 시작 시각에 같은 연결로 `RUNNING_START`를 보낸다. 다시 보내지 않는다
+- **상태를 바꾸지 않는다** — 방 · 참가자 · 화면 상태(`status`)는 그대로다. 연결을 방에 등록해 대기 중 알림을 받게 할 뿐이다. 그래서 대기 중에 끊겨도 상대에게 `DISCONNECTED`가 가지 않는다 — 화면 상태는 `RUNNING_START`부터 생긴다
+- **`RUNNING_START`는 같은 연결로 보낸다** — 새 연결을 열어 보내면 대기에 쓰던 연결이 `4001`로 닫힌다. 앱은 `4001`을 다른 기기가 이어받은 것으로 처리하므로, 새 연결을 열 거면 대기 연결을 먼저 닫는다
+- **대기 연결은 `HEALTH_CHECK`로 유지한다** — 좌표가 오가지 않는 구간이라 유휴 시간(운영값)을 넘기면 서버가 닫는다
+- **거부**
+
+  | code | 언제 | 앱 |
+  |---|---|---|
+  | `RUNNING_SESSION_UNAVAILABLE` | 확정이 아직 러닝 세션 서버에 닿지 않았다 — 몇 초 걸릴 수 있다(D-98) | 잠시 뒤 다시 보낸다. 서버가 방을 받을 때까지 포기하지 않는다(D-101) |
+  | `NOT_ROOM_PLAYER` | 이 방 참가자가 아니거나 이미 나갔다 | 홈으로 |
+  | `INVALID_ROOM_STATE` | 방이 `FINISHED` · `CANCELLED` | 홈으로 |
+
+- **시작 시각이 지났어도 받는다** — 방이 이미 `STARTED`여도 ack를 준다. 앱은 `scheduledStartAt`이 지났으면 바로 `RUNNING_START`를 보낸다(`RUNNING_READY`를 못 받았을 때와 같다)
+- **ack**: `RUNNING_WAITING` — 대기 화면에 남아 있는 참가자를 싣는다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "targetDistanceMeters": 5000,
+  "players": [
+    {
+      "userId": "01a0f2d4-6180-7000-8000-446655440015",
+      "nickname": "완두콩",
+      "profileImageUrl": "https://..."   // 사진이 없으면 null
+    }
+  ]
+}
+```
+
+- **`players`는 끝나지 않은 참가자 전원이다(본인 포함)** — 나간 사람은 빠진다. 소개 · 평균 페이스 · 팀 평균은 싣지 않는다 — 러닝 세션 서버에는 그 값이 없다. 앱은 확정 때 받은 `RoomInfo`에서 `userId`로 찾아 그리고, 목록 자체는 이 값을 따른다
+- **다시 보내도 된다** — 같은 연결로 다시 보내면 같은 ack가 다시 온다
+
+#### `RUNNING_READY` (S→C) — 곧 시작 통지 (러닝 세션 서버)
+
+- **`RUNNING_WAIT`로 대기 입장한 연결이 받는다(D-122)** — 매칭 SSE의 `RUNNING_READY`(위)와 같은 이름 · 같은 data · 같은 규칙(발화 시점 · `startsInMs` 표)이다. 러닝 세션 서버가 맡은 방에서는 매칭 SSE로 오지 않는다
+- **대기 입장한 서버와 상관없이 온다** — 서버가 여러 대여도 그 방에 붙은 모든 연결이 받는다
+- **방이 `MATCHED`가 아니면 보내지 않는다** — 누군가 먼저 시작했거나 방이 닫힌 경우다. 못 받아도 위 「`RUNNING_READY`를 못 받아도 러닝은 시작한다」대로 시작 시각에 `RUNNING_START`를 보낸다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "startsInMs": 10000
+}
+```
+
+#### `RUNNING_LEAVE` (C→S) — 확정 뒤 이탈 (러닝 세션 서버)
+
+```json
+{
+  "runningRoomId": 125
+}
+```
+
+- **러닝 세션 서버가 맡은 방에서 확정 뒤에 나갈 때 보낸다(D-73 · D-123)** — 확정 전(모집 중)에는 지금처럼 `POST /match-rooms/leave`(5-A)다. 확정된 방에 그 API를 부르면 `409 MATCH_LEAVE_UNAVAILABLE`이 오고(D-113), 앱은 이 메시지로 다시 보낸다. 혼자 달리기도 시작하기 전이면 이것으로 나간다
+- **옛 엔진은 이 메시지를 모른다** — `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_LEAVE"`)가 오면 옛 서버다. 지금처럼 `POST /match-rooms/leave`로 나간다
+- **아직 시작하지 않은 사람만 나간다** — 방이 이미 시작됐어도 본인이 `RUNNING_START`를 보내기 전이면 나갈 수 있다. 시작한 뒤에는 `RUNNING_LEAVE_UNAVAILABLE`로 거절된다 — 그만두려면 `RUNNING_FINISH`(`forced=true`)를 보낸다
+- **판정은 `POST /match-rooms/leave`의 확정 후 이탈과 같다** — 매칭 방이고 나가기 전 인원이 2명 이상이면 페널티(쿨다운)가 붙는다. 혼자 남은 방 · 초대 방 · 혼자 달리기는 면제다. 인원이 하나 줄고, 0명이 되면 방이 취소로 닫힌다
+- **대기 입장(`RUNNING_WAIT`) 없이 보내도 된다** — 같은 연결이 대기 입장했으면 그 연결은 방에서 빠져 이후 대기 알림을 받지 않는다. 상대에게 `DISCONNECTED`는 가지 않는다
+- **메인 반영은 몇 초 뒤다** — 쿨다운 · 다음 신청 허용 · 초대 상태 · 대기방 채팅의 '나갔다' 줄은 서버 사이 결과 전달 뒤에 바뀐다. 그 사이 새 신청은 진행 중인 참가가 남아 거절될 수 있다
+- **거부**
+
+  | code | 언제 | 앱 |
+  |---|---|---|
+  | `RUNNING_SESSION_UNAVAILABLE` | 확정이 아직 러닝 세션 서버에 닿지 않았다(D-98) | 잠시 뒤 다시 보낸다 |
+  | `NOT_ROOM_PLAYER` | 이 방 참가자가 아니거나 이미 나갔다 — 응답을 못 받고 다시 보낸 경우도 이것이다 | 나간 것으로 보고 홈으로 |
+  | `INVALID_ROOM_STATE` | 방이 `FINISHED` · `CANCELLED` | 홈으로 |
+  | `RUNNING_LEAVE_UNAVAILABLE` | 이미 뛰기 시작했다 | 러닝 화면으로 — 그만두려면 `RUNNING_FINISH`(`forced=true`) |
+
+- **ack**: `RUNNING_LEFT` — `data`는 비운다. 받으면 홈으로 간다
+
+#### `RUNNING_MEMBERS_UPDATED` (S→C) — 대기 멤버 변화 (러닝 세션 서버)
+
+- **누가 확정 뒤에 나가면(`RUNNING_LEAVE`) 그 방에 붙은 연결이 받는다(D-123)** — 붙은 서버와 상관없이 온다. 나간 본인은 받지 않을 수 있다(받아도 무시한다)
+- **`data`는 `RUNNING_WAITING` ack와 같은 모양이다** — `players`는 남은 참가자 전원(본인 포함)이고 목록은 이 값을 따른다. 소개 · 평균 페이스는 싣지 않는다 — 팀 평균 페이스는 앱이 확정 때 받은 `RoomInfo`의 참가자 페이스에서 `players`에 남은 사람만 골라 다시 계산한다
+- **러닝 화면에서는 무시해도 된다** — 방이 시작된 뒤 아직 시작하지 않은 사람이 나가도 온다. 러닝 화면의 참가자는 `RUNNING_PROGRESS_UPDATED`를 따른다
+- **못 받아도 다시 보내지 않는다** — 다음 `RUNNING_WAIT` · `RUNNING_START`의 ack가 지금 목록을 싣는다
+
+```json
+{
+  "runningRoomId": 125,
+  "scheduledStartAt": "2026-07-25T19:00:00",
+  "targetDistanceMeters": 5000,
+  "players": [
+    {
+      "userId": "01a0f2d4-6180-7000-8000-446655440015",
+      "nickname": "완두콩",
+      "profileImageUrl": "https://..."   // 사진이 없으면 null
+    }
+  ]
+}
+```
 
 #### `RUNNING_START` (C→S) — 러닝 준비 일괄 처리
 
@@ -3307,7 +3451,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 > 1. ~~AI가 음악을 어느 S3 key에 올리는가~~ — **정했다(11-13): AI 서버가 정하고 완료 이벤트로 알려 준다. running-service는 받은 key를 그대로 저장한다**
 > 2. ~~완료 이벤트가 어느 음악(기본곡·어느 사진)의 결과인지 어떻게 알리는가~~ — **정했다: 기본곡은 `result.base_music`, 사진은 `result.photo_music[].record_card_image_id`로 알린다(아래 완료 이벤트)**
 > 3. ~~수정(9-3)으로 새 사진만 보낼 때 기본곡을 다시 만들지 말라는 것을 어떻게 알리는가~~ — **정했다: 알리지 않는다. AI 서버는 생성·수정·재생성을 구분하지 않고 요청마다 기본곡을 다시 만든다(key 경로에 활동유형이 들어가 경로가 바뀔 수 있다).** 구분은 running-service가 한다 — 기본곡 재료(회고 글·활동유형)나 사진 재료가 바뀌지 않은 수정은 요청을 보내지 않는다. 보낼 때는 대상 사진만 `GENERATING`으로 되돌리고 기본곡은 되돌리지 않는다. 완료를 받으면 사진은 `GENERATING`인 것만, 기본곡은 끝난 곡에도 온 결과(성공·실패)를 따른다(9-3)
-> 4. 같은 이벤트가 두 번 왔을 때 AI 서버 inbox가 무엇으로 거르는가 — **제안(11-16): Kafka 헤더 `id`(아웃박스 `outbox_event_id`, UUIDv7)로 거른다.** 이벤트마다 다르고 같은 이벤트를 다시 보내도 같다. 본문 JSON은 바꾸지 않는다. AI 서버 확인은 완료 구독(generated)을 배포한 뒤에 한다. 완료 이벤트도 같은 방식(헤더 `id` = `inference_id`)으로 맞췄다
+> 4. 같은 이벤트가 두 번 왔을 때 AI 서버 inbox가 무엇으로 거르는가 — **제안(11-16): Kafka 헤더 `id`(아웃박스 `outbox_event_id`, UUIDv7)로 거른다.** 이벤트마다 다르고 같은 이벤트를 다시 보내도 같다. 본문 JSON은 바꾸지 않는다. AI 쪽 확인 전이다([msa/decisions.md](msa/decisions.md) D-09). 완료 이벤트도 같은 방식(헤더 `id` = `inference_id`)으로 맞췄다
 
 **`{env}.record-card.music.generated`** (AI → running-service)
 
@@ -3435,11 +3579,11 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **사진 음악의 `FAILED`는 완료 이벤트로 바뀌지 않는다** — 다시 만들려면 running-service가 새 요청을 보낸다: 다시 만들기(9-6)는 `FAILED`인 음악을, 수정(9-3)은 설명이 바뀐 사진을 `GENERATING`으로 되돌리고 같은 요청 토픽으로 보낸다. AI 서버는 새 `inference_id`로 결과를 준다. 기본곡은 `FAILED`여도 뒤에 온 결과를 따른다
 
 > **아직 정하지 않은 것**
-> - 음악 S3 key가 든 **버킷**(test·prod) — 음악 재생 URL을 줄 때 필요하다. AI 서버에 확인 중
+> - 음악 **버킷 이름**(test·prod) — 음악을 별도 버킷(`S3_MUSIC_BUCKET`)에서 읽는 것은 정했다([msa/decisions.md](msa/decisions.md) D-14). 이름은 AI 서버에 확인 중이다 — 배포 전 준비는 [msa/ai-server/README.md](msa/ai-server/README.md) 「정하지 않은 것」
 > - `failed_stage`에 올 수 있는 값 전체 — 지금 확인한 값은 `INVOKE`·`INFERENCE`
 > - 음악 파일 형식(AI 서버는 wav로 만든다)
-> - 처리하지 못한 메시지를 따로 모을지(DLT) — 지금은 ERROR 로그를 남기고 건너뛴다
-> - **계약 위반 알람** — ERROR로 남기는 경우(읽지 못한 메시지, 음악 목록 없음)를 메트릭으로 세어 알람을 건다. 지금은 로그만 남긴다
+> - ~~처리하지 못한 메시지를 따로 모을지(DLT)~~ — **정했다(11-24): 다음 서비스 사이 이벤트(러닝 결과)를 받기 전에 만든다([msa/decisions.md](msa/decisions.md) D-51).** DLT 토픽인지 보관 테이블인지는 정하지 않았다([msa/outbox-inbox.md](msa/outbox-inbox.md) 「받는 쪽 — Inbox」 「정하지 않은 것」). 만들기 전까지는 지금처럼 ERROR 로그를 남기고 건너뛴다 — 이 이벤트의 계약은 바뀌지 않는다
+> - ~~**계약 위반 알람**~~ — **정했다(11-24): ERROR로 남기는 경우(읽지 못한 메시지, 음악 목록 없음)를 메트릭으로 세어 알람을 건다 — DLT와 함께 만든다(D-51).** 지금은 로그만 남긴다
 >
 > **나중에 다시 볼 것 — 결과를 메시지 하나에 담은 구조라 남은 한계**: 음악별 상태가 없고(요청 단위 `status`), S3 경로가 카드·사진 ID로 고정이라 덮어쓴다. 다음 중 하나로 바꿀 수 있다.
 > - 수정·다시 만들기를 위한 토픽을 따로 둔다
@@ -4451,8 +4595,20 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   - **삭제**: `user_onboardings`(값은 `delete_users`로 스냅샷 후)/`user_devices`/`oauth_users`(`login_type` 판정 후 — 먼저 지우면 `LOCAL`로 보인다)/`user_relationships`(양쪽).
   - **DB 밖**: 리프레시 토큰 삭제 + 액세스 토큰 블랙리스트 등록, S3 프로필·배경 사진과 기록 카드 사진·음악(`record-cards/{userId}/`) 90일 뒤 삭제, GPS 원본 유지, 카카오 unlink(`provider_id` 선확보).
   - `delete_users`의 `email`·`nickname`은 90일 뒤 `NULL`로 갱신한다(행은 유지).
+- **세션 엔진일 때 (D-125)** — 엔진 스위치(D-102)가 `SESSION`이면 위 동작을 한 번에 하지 않고 나눠 한다. 응답은 같은 `204`다
+  - **접수 (이 요청)**: 모집 중(`MATCHING`) 방의 신청만 여기서 대기 취소처럼 닫는다(쿨다운 없음). 확정된 방은 러닝 세션 몫이라 손대지 않는다. 탈퇴 saga(`saga_instances`)를 열고 러닝 세션에 정리를 요청(14-5)한 뒤, 토큰을 지금 무효화한다
+  - **삭제 (정리 완료 뒤)**: 러닝 세션이 진행 중인 참가를 정리하고 정리 완료(14-6)를 보내면 그 결과를 반영한 뒤 위 스냅샷 · 삭제를 한다. 보통 몇 초다
+  - **탈퇴 처리 중**: 접수부터 삭제까지 계정이 남아 있다. 그 사이 로그인(1-4 ~ 1-7, 다시 가입 포함) · 토큰 재발급(1-8) · 자리를 만드는 요청(매칭 신청 · 4-1 · 4-3 · 혼자 달리기)은 `403`이다. 같은 이메일로 로컬 가입(1-3)하면 계정이 남아 있어 기존 `409 EMAIL_ALREADY_EXISTS`다. 이미 처리 중에 다시 부르면 새로 접수하지 않고 토큰만 무효화해 `204`다
+
+```json
+{
+  "code": "ACCOUNT_DELETION_IN_PROGRESS",
+  "message": "탈퇴 처리 중입니다. 잠시 후 다시 시도해 주세요."
+}
+```
+
 - **Response**: `204 No Content` (토큰 즉시 무효화)
-- **에러 (503 Service Unavailable — 진행 중인 러닝을 정리하다 저장소 장애)** — 탈퇴는 통째로 되돌려진다. 클라는 잠시 후 다시 시도하게 한다
+- **에러 (503 Service Unavailable — 진행 중인 러닝을 정리하다 저장소 장애, 또는 다른 연결이 그 러닝을 끝내는 중)** — 탈퇴는 통째로 되돌려진다. 클라는 잠시 후 다시 시도하게 한다
 
 ```json
 {
@@ -4499,3 +4655,298 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   "message": "이미 보낸 푸시 캠페인입니다."
 }
 ```
+
+---
+
+## 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부)
+
+앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98 · D-110 · D-111.
+
+> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4는 메인 받기를 M2에서 만들었다(D-110 – D-112, 리스너는 기본 꺼짐) — 세션 보내기는 M3. 14-5 · 14-6은 세션 쪽(받기 · 정산 · 보내기)을 M3에서 만들었다(D-124). 메인 쪽은 14-5 보내기(D-125)와 14-6 받기(D-126, 리스너는 기본 꺼짐)를 만들었다 — 다시 보내기는 다음 단계다.
+
+| 토픽 | 방향 | 단위 | 파티션 키 | 받는 쪽이 못 처리하면 |
+|---|---|---|---|---|
+| `{env}.running-room.confirmed` | 메인 → 세션 | 모집 마감 한 번 · 혼자 달리기 생성 한 번에 하나 | `running_room_id` | 보관 + 알람 — 빠지면 그 방은 세션에 없다 |
+| `{env}.user.changed` | 메인 → 세션 | 닉네임 · 사진 변경 한 번, 탈퇴 끝 한 번에 하나 | `user_id` | 건너뛰어도 된다 — 다음 방 확정이 새 값을 싣는다 |
+| `{env}.running-room.result` | 세션 → 메인 | 참가자 하나의 끝 한 번(14-3), 방이 닫힐 때 한 번(14-4) | `running_room_id` | 보관 + 알람 — 메인 `inbox_archived_events`(D-110) |
+| `{env}.account-cleanup.requested` | 메인 → 세션 | 탈퇴 saga 시작 · 다시 보내기 한 번에 하나 | `user_id` | 보관 + 알람 |
+| `{env}.account-cleanup.completed` | 세션 → 메인 | 정리 요청 하나에 하나 | `user_id` | 보관 + 알람 |
+
+### 공통 규칙
+
+- **직렬화는 JSON, 필드는 `snake_case`** — 앱 API(`camelCase`)와 다르다. 9-5(음악 이벤트)와 같은 규칙이다.
+- **시각은 KST 오프셋(`+09:00`)을 붙인다.** 단위는 erd를 따른다 — 거리 m, 시간 초, 페이스 초/km, 칼로리 kcal, 몸무게 kg.
+- **모든 본문에 `schema_version` · `event_type`을 둔다** — 결과 토픽은 이벤트 둘(14-3 · 14-4)이 같은 토픽 · 같은 방 키로 오므로 `event_type`으로 가른다.
+- **`schema_version`** — 필드를 더하는 것은 같은 버전이다(받는 쪽은 모르는 필드를 무시한다). 필드를 지우거나 뜻을 바꾸면 버전을 올린다. 받는 쪽은 모르는 버전을 처리하지 않고 보관한다.
+- **이벤트 ID는 Kafka 헤더 `id`** — 아웃박스 `outbox_event_id`(UUIDv7). 받는 쪽 inbox가 `(topic, id)`로 거른다. 탈퇴 정리는 `saga_id`가 본문에 따로 있다(14-5).
+- **같은 키 안에서만 순서가 지켜진다** — 토픽이 다르면 순서가 없다(예: 14-1과 14-2). 받는 쪽 규칙이 이것을 전제로 한다.
+- **계약은 더하기만 한다** — 저장소를 나눈 뒤(M6)에는 계약 픽스처를 양쪽 테스트가 함께 쓴다(D-47).
+- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽은 `running-room.result/`의 `participant-result`(기록 있음) · `participant-result-no-record`(노쇼 · 쿨다운) · `room-combos`다 — 지금은 메인 받기 테스트만 읽고, 세션 보내기를 만들 때 세션 테스트도 같은 파일과 본문을 비교한다.
+- 이름 · 계정 · 컨슈머 그룹 · 파티션 수는 [msa/platform.md](msa/platform.md) 「새 이름」, 접속 · 토픽 설정은 [msa/kafka.md](msa/kafka.md).
+
+### 14-1. 방 확정 — `{env}.running-room.confirmed` (메인 → 세션)
+
+**언제** — 메인이 방을 `MATCHING`에서 꺼내는 모집 마감 트랜잭션(매칭 방 시작 10분 전, 초대 방 1분 전), 혼자 달리기는 방을 만드는 트랜잭션. 엔진 스위치가 세션일 때만 쓴다(D-99).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ROOM_CONFIRMED",
+  "running_room_id": 125,
+  "room_type": "MATCH",
+  "start_at": "2026-12-05T19:00:00+09:00",
+  "matching_closed_at": "2026-12-05T18:50:00+09:00",
+  "force_finish_at": "2026-12-06T01:00:00+09:00",
+  "target_distance": 5000,
+  "max_player_count": 4,
+  "cooldowns": { "leave_seconds": 1200, "early_finish_seconds": 1200 },
+  "players": [
+    {
+      "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "running_player_id": 301,
+      "weight_kg": 68.5,
+      "profile": {
+        "nickname": "완두콩",
+        "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a01.jpg"
+      }
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `running_room_id` | Integer | O | 메인이 매긴 방 번호 — 세션도 같은 번호를 키로 쓴다(D-27) |
+| `room_type` | String | O | `MATCH` · `INVITE` · `SOLO` |
+| `start_at` | String | O | 시작 시각 |
+| `matching_closed_at` | String | X | 모집 마감 시각 = `start_at` − 마감 오프셋(매칭 10분 · 초대 1분). 이 뒤 이탈이 페널티 기준이다. `SOLO`는 null |
+| `force_finish_at` | String | X | 강제 종료 시각 = `start_at` + 6시간. 세션이 이 시각에 강제 종료 예약을 건다. `SOLO`는 null |
+| `target_distance` | Integer | X | 방 목표 거리(m). 목표 없는 `SOLO`는 null |
+| `max_player_count` | Integer | O | 최대 인원(`SOLO`는 1). 지금 인원은 `players` 수다 |
+| `cooldowns.leave_seconds` | Integer | O | 확정 뒤 이탈 · 노쇼 쿨다운 길이(초, 메인 `match.cooldown`) |
+| `cooldowns.early_finish_seconds` | Integer | O | 조기 종료 쿨다운 길이(초, 메인 `running-finish.cooldown`) |
+| `players[]` | Array | O | 확정 순간 방에 남은 사람만 |
+| `players[].user_id` | String | O | 사용자 ID(UUID) |
+| `players[].running_player_id` | Integer | O | 메인이 매긴 참가 신청 번호 — 세션도 같은 번호를 쓴다 |
+| `players[].weight_kg` | Number | O | 확정 때의 몸무게(소수 한 자리). 칼로리는 이 값으로 계산한다 — 확정 뒤 바꾼 몸무게는 그 러닝에 들어가지 않는다(D-97) |
+| `players[].profile.nickname` | String | O | 닉네임 |
+| `players[].profile.profile_image_key` | String | X | 프로필 사진 S3 key(주소가 아니다 — 세션이 보낼 때 서명한다). 사진이 없으면 null |
+
+- **세션은 '없을 때만 넣기'로 받는다** — 방 번호가 이미 있으면 아무것도 바꾸지 않는다. 먼저 넣은 것이 이긴다 — 덮어쓰면 그사이 세션이 판정한 이탈 · 시작이 지워진다.
+- **세션이 아직 모르는 방에 앱이 붙으면** 세션은 `RUNNING_SESSION_UNAVAILABLE`로 답하고 앱이 다시 보낸다. 세션은 메인에 묻지 않는다(D-98).
+- **싣지 않는 것** — 방 평균 페이스와 참가자 신청 페이스(확정 뒤 읽는 곳이 없다), 참가자 목표 거리(판정은 방 값), 초대 · 채팅 · `leave_count`(메인 것), 사진 주소(1시간이면 만료된다).
+
+### 14-2. 사용자 변경 — `{env}.user.changed` (메인 → 세션)
+
+**언제** — 닉네임 변경 · 프로필 사진 반영 · 사진 삭제(온보딩을 마친 사용자), 탈퇴 saga 끝(사용자 삭제와 같은 트랜잭션). 가입 · 온보딩 완료 · 몸무게 · 소개글 · 배경 등 다른 변경에는 보내지 않는다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "USER_CHANGED",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440015",
+  "deleted": false,
+  "profile": {
+    "nickname": "새닉네임",
+    "profile_image_key": "profiles/01a0f2d4-6180-7000-8000-446655440015/01a0f2d5-2b3c-7000-8000-000000000a02.jpg"
+  },
+  "changed_at": "2026-12-05T18:52:03+09:00"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `user_id` | String | O | 사용자 ID(UUID) |
+| `deleted` | Boolean | O | 탈퇴 saga가 끝나 사용자가 지워졌으면 true |
+| `profile` | Object | X | 지금 상태 전체(바뀐 칸만이 아니다). `deleted`면 null |
+| `profile.nickname` | String | O | 닉네임 |
+| `profile.profile_image_key` | String | X | 사진 key. 사진을 지웠으면 null |
+| `changed_at` | String | O | 메인이 바꾼 시각 — 로그용이다. 순서 판단에 쓰지 않는다 |
+
+- **메인은 사용자 행을 잠그고 바꾼 뒤 닉네임 · 사진 key를 다시 읽어 같은 트랜잭션에 아웃박스를 쓴다** — 상태 전체를 싣는 이상 동시 변경이 서로 덮지 않게 한다.
+- **세션은 그 사용자의 진행 중 참가 행만 고친다** — 지금 확정된 방에 있지 않으면 아무것도 하지 않는다. 사본은 참가가 끝나면 비운다(D-97). `deleted`면 모든 인스턴스에서 그 사용자의 소켓을 닫는다.
+- **방이 확정되는 몇 초 사이의 변경은 그 러닝에 안 들어갈 수 있다** — 14-1과 토픽이 달라 순서가 없다. 다음 방부터 맞다(D-97).
+
+### 14-3. 참가자 결과 — `{env}.running-room.result` (세션 → 메인)
+
+**언제** — 참가자 하나의 러닝이 끝날 때: 완주 · 목표 도달 자동 종료 · 조기 종료 · 강제 종료 · 노쇼 · 확정 뒤 이탈. 끝을 확정하는 트랜잭션에서 아웃박스에 쓴다. 탈퇴 정산은 이 이벤트가 아니라 14-6에 싣는다(D-91).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "PARTICIPANT_RESULT",
+  "running_room_id": 125,
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "running_player_id": 301,
+  "end_reason": "COMPLETED",
+  "final_status": "COMPLETED",
+  "cooldown_until": null,
+  "record": {
+    "running_record_id": 1000001,
+    "finalized_at": "2026-12-01T21:42:10+09:00",
+    "start_at": "2026-12-01T21:00:03+09:00",
+    "end_at": "2026-12-01T21:41:55+09:00",
+    "total_distance": 5000,
+    "total_duration": 2512,
+    "avg_pace": 502,
+    "avg_cadence": 168,
+    "total_elevation_gain": 22,
+    "total_calories": 310,
+    "weather_code": 61,
+    "temperature": 15.0,
+    "gps_track_key": "gps-tracks/01a0f2d4-6180-7000-8000-446655440000/125/2026-12-01.json",
+    "segments": [
+      { "running_segment_id": 1000003, "segment_number": 1, "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@" },
+      { "running_segment_id": 1000004, "segment_number": 2, "route_polyline": "_p~iF~ps|U_ulLnnqC" }
+    ],
+    "splits": {
+      "running_segment_id": [1000003, 1000003, 1000004],
+      "split_number": [1, 2, 3],
+      "distance": [10, 11, 12],
+      "duration": [4, 5, 6],
+      "avg_pace": [400, 454, 500],
+      "avg_cadence": [168, 170, null],
+      "elevation_change": [null, 1, -1],
+      "calories": [1, 1, 2],
+      "route_start_index": [0, 1, 0],
+      "route_end_index": [1, 2, 0],
+      "start_at": ["2026-12-01T21:00:03+09:00", "2026-12-01T21:00:07+09:00", "2026-12-01T21:20:00+09:00"],
+      "end_at": ["2026-12-01T21:00:07+09:00", "2026-12-01T21:00:12+09:00", "2026-12-01T21:20:06+09:00"]
+    }
+  },
+  "room": { "status": "FINISHED", "closed_at": "2026-12-01T21:42:10+09:00" }
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `running_room_id` · `user_id` · `running_player_id` | | O | 누구의 어느 참가인지 |
+| `end_reason` | String | O | `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`(14-6 안에서만) |
+| `final_status` | String | O | `RunningPlayerStatus` 그대로 — 페널티 여부가 들어 있다 |
+| `cooldown_until` | String | X | 페널티 쿨다운이 끝나는 절대 시각. 없으면 null. 세션이 끝낼 때 계산해 참가 행에 저장한 값이라 다시 보내도 같다(D-103). 메인은 이 절대 시각으로 건 뒤 자리를 푼다 — 이미 더 늦게 끝나는 쿨다운이 있으면 그대로 둔다(D-72 · D-112) |
+| `record` | Object | X | 기록이 있으면 전체, 없으면 null(노쇼 · 시작 전 이탈 등) |
+| `record.running_record_id` | Integer | O | 러닝 DB 번호(1,000,000 이상, D-90) — 메인 사본은 이 번호를 그대로 넣는다 |
+| `record.finalized_at` | String | O | 확정 시각 — 메인 사본의 `created_at` |
+| `record.start_at` · `end_at` | String | O | 러닝 시작 · 끝 |
+| `record.total_distance` · `total_duration` · `avg_pace` · `total_calories` | Integer | O | erd `running_records`와 같은 뜻 · 단위 |
+| `record.avg_cadence` · `total_elevation_gain` | Integer | X | 기록에 없으면 null |
+| `record.weather_code` · `temperature` | | O | 9-5와 같은 뜻 — 조회 실패 폴백(`0` · `15.0`)이 실제 값과 구분되지 않는다 |
+| `record.gps_track_key` | String | O | 원본 트랙 S3 key — 메인은 읽지 않고 그대로 둔다 |
+| `record.segments[]` | Array | O | 경로 조각 — 번호(1,000,000 이상) · 순번 · encoded polyline |
+| `record.splits` | Object | O | 10 m 구간을 **필드별 배열**로 싣는다 — 같은 순서의 i번째가 구간 하나다. 메인은 번호를 새로 매겨 넣는다(D-92) |
+| `record.splits.running_segment_id` · `split_number` · `distance` · `duration` · `avg_pace` · `calories` · `route_start_index` · `route_end_index` · `start_at` · `end_at` | Array | O | erd `running_splits`의 NOT NULL 칼럼 — 같은 뜻 · 단위. `route_start_index` · `route_end_index`는 그 조각 polyline의 좌표 번호(0부터)라 점 수보다 작다 |
+| `record.splits.avg_cadence` · `elevation_change` | Array | O | 원소는 null일 수 있다(erd에서 nullable) |
+| `room.status` | String | O | 이 결과 뒤 방 상태 — `IN_PROGRESS` · `FINISHED` · `CANCELLED` |
+| `room.closed_at` | String | X | 방이 닫힌 시각. 진행 중이면 null |
+
+- **배열 길이는 모두 같다.** `running_segment_id`의 값은 이 결과의 `segments`에 있어야 한다 — 어기면 메인은 반영하지 않고 보관한다.
+- **방 종료는 따로 보내지 않는다** — 방은 언제나 어떤 참가자의 결과와 함께 끝난다. 메인은 같은 방에서 마지막으로 받은 결과의 방 상태를 쓰고, 끝 상태는 되돌리지 않는다.
+- **크기** — 구간을 필드별 배열로 실어 42.195 km가 약 440 KB, 분석 상한(500 km)이 약 5.2 MB다(압축 전). 러닝 DB 커넥터는 zstd로 압축하고 프로듀서 요청 한도를 8 MB로 둔다. 세션은 쓰기 전에 본문 크기를 재고 7 MB를 넘으면 쓰지 않고 확정을 실패시킨다 — 넘친 결과는 오지 않는다(D-120). 실측 비교는 SC6 2부(`K-SC6-3`).
+- 메인이 받아서 하는 일은 architecture 「메인 사본과 반영」의 순서다(D-111 · D-112). 받는 쪽에서 계약에 걸리는 규칙만 적는다.
+  - **방 · 참가 행이 메인에 없거나 `running_player_id`가 메인의 (방, 사용자) 참가 번호와 다르면** 반영하지 않고 보관한다. 사용자가 없으면(탈퇴 끝) 그 사용자에 걸린 단계만 건너뛴다.
+  - **참가 행을 먼저 잠근다**(참가 → 방 순서). 이미 끝 상태면 기록 사본만 넣고 멈춘다 — 다시 와도 결과가 같다.
+  - **기록 · 조각은 같은 번호가 있으면 넣지 않는다.** 그 기록이 다른 (방, 사용자) 것이거나, 조각 하나라도 다른 기록의 것이면 계약 위반이라 보관한다.
+  - **`cooldown_until`** — 자리를 풀기 전에 같은 트랜잭션 안에서 그 절대 시각으로 쿨다운을 건다. 이미 더 늦게 끝나는 쿨다운이 있으면 그대로 둔다. null이거나 지난 시각이면 아무것도 하지 않는다.
+  - **이렇게 오면 보관한다(계약 위반, D-112)** — `final_status`가 끝 상태가 아님 · `end_reason`이 `ACCOUNT_DELETION`(14-6에서만 온다) · `room.status`가 세 값 밖이거나 `closed_at`이 끝 상태와 짝이 안 맞음 · 기록 · 조각 번호가 1,000,000 미만 · 기록이 있는데 최종 상태가 '달리기 시작함'이 아님 · 조각 · 구간 번호가 1부터 이어지지 않음 · 구간 인덱스가 조각 polyline 점 수 밖 · 구간 시각이 기록 기간 밖.
+  - **`room.status`** — `IN_PROGRESS`면 방을 건드리지 않는다. 끝 상태는 메인 방이 아직 끝 상태가 아닐 때만 쓴다(이미 다른 끝 상태면 그대로 두고 경고). 인원은 바꾸지 않는다.
+  - **inbox에는 본문 전체가 아니라 요약을 남긴다** — 구간 배열 때문에 본문이 커서다(erd `inbox_events`).
+
+### 14-4. 방 콤보 — `{env}.running-room.result` (세션 → 메인)
+
+**언제** — 방이 `FINISHED`로 닫힌 뒤 세션이 Redis의 콤보를 러닝 DB에 옮기는 트랜잭션. 방마다 한 번이고 콤보가 없어도 빈 배열로 온다. `CANCELLED`로 닫힌 방은 보내지 않는다(D-121). 14-3과 같은 토픽 · 같은 방 키라 그 방의 마지막 결과 뒤에 온다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ROOM_COMBOS",
+  "running_room_id": 125,
+  "combos": [
+    {
+      "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+      "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "segment_number": 1,
+      "combo_count": 3,
+      "first_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+      "second_route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+      "start_at": "2026-12-01T21:05:00+09:00",
+      "end_at": "2026-12-01T21:11:00+09:00"
+    },
+    {
+      "first_user_id": "01a0f2d4-6180-7000-8000-446655440000",
+      "second_user_id": "01a0f2d4-6180-7000-8000-446655440015",
+      "segment_number": 2,
+      "combo_count": 2,
+      "first_route_polyline": null,
+      "second_route_polyline": null,
+      "start_at": "2026-12-01T21:20:00+09:00",
+      "end_at": "2026-12-01T21:24:00+09:00"
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `combos[]` | Array | O | 방 전체 콤보. 없으면 빈 배열 |
+| `combos[].first_user_id` · `second_user_id` | String | O | 쌍을 정렬한 앞 · 뒤 |
+| `combos[].segment_number` | Integer | O | 이 방에서 이 쌍의 몇 번째 콤보(1부터) |
+| `combos[].combo_count` | Integer | O | 이 구간의 유지 횟수 |
+| `combos[].first_route_polyline` · `second_route_polyline` | String | X | 콤보 달성 위치(encoded polyline) — 있으면 점 수가 `combo_count`와 같다(D-111) |
+| `combos[].start_at` · `end_at` | String | O | 붙은 시각 · 쌓인 시각 |
+
+- 메인은 자연키(방 · 앞 사용자 · 뒤 사용자 · 순번)로 없을 때만 넣고 번호는 새로 매긴다(D-92). 도메인 모델을 거치지 않고 받은 값을 그대로 쓴다(D-111).
+- **경로 점 수가 `combo_count`와 맞지 않는 콤보가 하나라도 있으면** 메시지 전체를 보관한다 — 그 건만 빼면 아무도 모르게 사라진다. 같은 자연키에 다른 값이 다시 와도 처음 넣은 값을 둔다.
+- 콤보가 늦어도 6-1 · 6-2는 콤보 없이 먼저 보인다.
+
+### 14-5. 탈퇴 정리 요청 — `{env}.account-cleanup.requested` (메인 → 세션)
+
+**언제** — 탈퇴 saga 시작, 그리고 다시 보내기(1 · 2 · 4 · 8 · 16분, 그 뒤 30분마다, D-89).
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ACCOUNT_CLEANUP_REQUESTED",
+  "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "requested_at": "2026-12-01T21:30:00+09:00"
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `saga_id` | String | O | `saga_instances` PK(UUIDv7). 다시 보낼 때도 같은 값이다 — 헤더 `id`는 보낼 때마다 새로 붙는다 |
+| `user_id` | String | O | 탈퇴하는 사용자 |
+| `requested_at` | String | O | 이 요청을 쓴 시각 |
+
+- **세션은 같은 `saga_id`가 다시 와도 지금 상태로 다시 정리한다** — 이미 정산한 참가자는 건너뛰어 멱등이다. 늦게 넘겨받은 참가자도 다시 온 요청이 정산한다(D-93).
+
+### 14-6. 탈퇴 정리 완료 — `{env}.account-cleanup.completed` (세션 → 메인)
+
+**언제** — 정리를 마친 뒤. 정산한 참가가 있으면 **그 참가가 끝나는 트랜잭션에** 함께 쓴다 — 따로 쓰다 죽으면 다시 온 요청이 '이미 정산함'으로 건너뛰어 결과가 메인에 가지 않는다.
+
+```json
+{
+  "schema_version": 1,
+  "event_type": "ACCOUNT_CLEANUP_COMPLETED",
+  "saga_id": "01a0f2d5-0000-7000-8000-000000000d01",
+  "user_id": "01a0f2d4-6180-7000-8000-446655440000",
+  "completed_at": "2026-12-01T21:30:04+09:00",
+  "result": {
+    "running_room_id": 125,
+    "running_player_id": 301,
+    "end_reason": "ACCOUNT_DELETION",
+    "final_status": "RUNNING_LEFT_NO_PENALTY",
+    "cooldown_until": null,
+    "record": null,
+    "room": { "status": "IN_PROGRESS", "closed_at": null }
+  }
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `saga_id` · `user_id` | String | O | 14-5와 같다 |
+| `completed_at` | String | O | 정리를 마친 시각 |
+| `result` | Object | X | 이 요청에서 새로 정산한 결과 — 모양은 14-3에서 `schema_version` · `event_type` · `user_id`를 뺀 것이다. 정산할 러닝이 없었으면 null |
+
+- 메인은 14-3과 같은 반영 코드로 결과를 적은 뒤, 넘긴 자리가 남지 않았으면 `delete_users` 스냅샷 · 사용자 삭제 · `saga_instances` 끝을 한 트랜잭션에 한다. 남아 있으면 '정리 대기'로 두고 다시 보낸다(D-93).

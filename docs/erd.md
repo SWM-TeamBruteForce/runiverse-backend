@@ -6,7 +6,7 @@
 
 ## 0. 공통 규칙
 
-- **PK 타입**: `users.user_id`·`record_cards.record_card_id`·`record_card_images.record_card_image_id`·`outbox_events.outbox_event_id`는 **UUID**(모두 DB가 매기지 않고 앱이 정하는 UUIDv7 — 표 참고), 그 외 자체 PK는 **bigint**(auto-increment, `running_splits`·`running_combos`만 시퀀스 — 표 참고). 연결 테이블(`running_room_sessions`·`push_campaign_recipients`)과 `inbox_events`(`topic`, `event_id`)는 **복합 PK**, 유저당 1 row(`user_onboardings`·`oauth_users`·`delete_users`)는 **참조 키가 곧 PK**. → API: `userId`·`recordCardId`·`recordCardImageId`는 UUID 문자열, 나머지 Long.
+- **PK 타입**: `users.user_id`·`record_cards.record_card_id`·`record_card_images.record_card_image_id`·`outbox_events.outbox_event_id`·`saga_instances.saga_id`는 **UUID**(모두 DB가 매기지 않고 앱이 정하는 UUIDv7 — 표 참고), 그 외 자체 PK는 **bigint**(auto-increment, `running_splits`·`running_combos`만 시퀀스 — 표 참고). 연결 테이블(`running_room_sessions`·`push_campaign_recipients`)과 `inbox_events`(`topic`, `event_id`)는 **복합 PK**, 유저당 1 row(`user_onboardings`·`oauth_users`·`delete_users`)는 **참조 키가 곧 PK**. → API: `userId`·`recordCardId`·`recordCardImageId`는 UUID 문자열, 나머지 Long.
 - **FK/참조 네이밍**: 참조 테이블 PK명 그대로(예: `running_records.running_room_id`). 같은 테이블 이중 참조는 역할명(`user_relationships.user_id`/`target_id`). (`running_room_invitations.inviter_id`/`invitee_id`도 같다). `record_cards.running_record_id`는 FK + ON DELETE CASCADE(아래 정책).
 - **UNIQUE 표기**: 단일 컬럼 = 제약칸, 복합 UNIQUE = 표 아래 블록쿼트(`oauth_users`·`running_records`·`running_segments`·`running_splits`·`running_combos`·`running_room_invitations`(복합 PK)·`push_campaign_recipients`(복합 PK)·`user_relationships`·`scheduled_jobs`).
 - **CHECK 표기**: 표 아래 블록쿼트에 `CHECK 이름: 조건식`으로 적는다 — 이름·식은 엔티티 `@Check`와 같게 둔다. 다른 제약(NOT NULL·UNIQUE·FK)처럼 엔티티에 있는 것은 빠짐없이 옮긴다. 값 목록의 뜻은 [§5](#5-enum-사전), 조건의 이유는 비고가 설명한다.
@@ -162,7 +162,7 @@
 | start_at | timestamp | NOT NULL | 예약 시작 시각 |
 | close_at | timestamp | nullable | **방이 닫힌 시각.** `FINISHED`·`CANCELLED`로 갈 때 찍고, 그 전까지는 null이다 — 종류와 무관하게 열려 있는 방은 전부 null. 모집 마감 시각이 아니다(그건 `start_at - 오프셋`으로 계산한다) |
 | target_distance | int | nullable | 방의 목표 거리(미터). **솔로 방은 null** — 목표가 없어야 조기 종료 페널티 판정을 건너뛴다. 매칭 조건이라 **정해진 뒤에는 바뀌지 않는다**. 참가자에게서 유추하지 않고 방이 직접 가져 후보 방 조회가 단일 테이블에서 끝난다 |
-| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 시작 전까지 참가·이탈마다 갱신하고, 시작 후에는 뛴 방의 평균으로 고정한다. 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
+| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 시작 전까지 참가·이탈마다 갱신하고, 시작 후에는 뛴 방의 평균으로 고정한다. 러닝 세션 분리 뒤(M7)에는 확정 때 고정한다 — 확정 뒤에는 서버 · 앱 모두 읽지 않는다(D-97). 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
 | max_player_count | int | NOT NULL | 자리 수 — 매칭 `4`, 솔로 `1`, 초대 `4`. 생성 시 확정·불변 |
 | current_player_count | int | NOT NULL | 현재 인원. 생성 시 `1`, 참가·이탈마다 갱신한다. `current_player_count < max_player_count`면 들어갈 수 있다. **`1`은 정상 상태다** — 마감 전이면 계속 모집하고 마감 후면 혼자 뛴다. **인원은 이탈로만 줄어든다** — 시작 전 이탈, 시작 후에는 접속 전(`JOINED`) 참가자의 매칭 취소·탈퇴. `0`이 되면 방을 `CANCELLED`로 닫는다(빈 방이 후보로 남지 않게). 완주·조기 종료·강제 종료로는 줄지 않고, 뛰던 참가자가 모두 종료됐을 때 유효 기록 유무로 `FINISHED`/`CANCELLED`가 갈린다(아래 생명주기). 확정 후 이탈·미출석·조기 종료 제재의 면제 판정에도 쓴다 |
 | created_at / updated_at | timestamp | NOT NULL | |
@@ -413,16 +413,36 @@
 | job_type | varchar(50) | NOT NULL | 무엇을 할 것인가 — [§5 enum 사전](#5-enum-사전) |
 | target_id | varchar(100) | NOT NULL | 대상 식별자. 타입마다 가리키는 테이블이 달라(`MATCH_CLOSE`면 `running_room_id`) FK 없이 문자열로 둔다 |
 | execute_at | timestamp | NOT NULL | 실행할 시각. `MATCH_CLOSE`는 `running_rooms.start_at - 모집 마감 오프셋`, `RUNNING_REMINDER`는 `start_at - 리마인더 오프셋`, `RUNNING_READY`는 `start_at - 리드타임`, `RUNNING_START`는 `start_at` 정각, `RUNNING_FORCE_FINISH`는 `start_at + 강제 종료 유예` |
-| is_sent | boolean | NOT NULL | 실행 완료 여부. 여러 인스턴스가 같은 예약을 들고 있어도 여기서 하나만 이긴다 |
-| sent_at | timestamp | nullable | 실제 실행 시각. `execute_at`과의 차이가 곧 지연이라 운영 지표로 쓴다 |
+| is_sent | boolean | NOT NULL | 실행 완료 여부. 돌리지 않고 거둔 예약도 `true`다(아래 D-135). 여러 인스턴스가 같은 예약을 들고 있어도 여기서 하나만 이긴다 |
+| sent_at | timestamp | nullable | 실제 실행 시각. `execute_at`과의 차이가 곧 지연이라 운영 지표로 쓴다 — `execute_at`보다 이른 행은 거둔 예약이라 뺀다 |
+| failed_attempts | int | NOT NULL DEFAULT 0 | 밀린 예약 다시 돌리기가 이 행을 실행하다 실패한 횟수(D-128). 실패는 실행 트랜잭션 밖 별도 트랜잭션으로 올려 롤백되지 않는다. 타이머 · 부팅 복구의 실패는 세지 않는다 |
 | created_at | timestamp | NOT NULL | |
 
-> UNIQUE (job_type, target_id) — 한 대상에 같은 종류의 예약은 하나다. 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다.
+> **밀린 예약은 주기 작업이 다시 돌린다(D-128)** — 인스턴스마다 30초마다 `is_sent=false`이고 `execute_at`이 30초(`scheduling.redrive.grace`) 넘게 지났고 `failed_attempts` < 5인 행을 시각 순으로 100개까지 집어 위 잠금 실행을 다시 부른다. 실패하면 `failed_attempts`를 올리고, 5번이 되면 더 집지 않고 멈춘 것으로 센다(`runiverse.scheduling.jobs.stuck`). 멈춘 행을 다시 돌리려면 원인을 고친 뒤 `failed_attempts`를 0으로 되돌린다.
+> **러닝 셋(`RUNNING_READY` · `RUNNING_START` · `RUNNING_FORCE_FINISH`)은 세션이 맡으면 마감 때 거둔다(D-135)** — 방을 만들 때 다섯을 모두 걸고, 마감 때 엔진 스위치가 `SESSION`이고 방 확정을 썼으면 셋을 돌리지 않고 `is_sent=true` · `sent_at=지금`으로 적는다. 세션이 자기 표에 같은 셋을 건다. 실행은 `execute_at` 전에 하지 않으므로 `sent_at < execute_at`이면 거둔 행이다(마감이 `execute_at`보다 늦은 방만 가르지 못한다).
+> UNIQUE (job_type, target_id, execute_at) — 한 대상·종류·시각의 예약은 하나다. 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다. 대상으로 찾는 조회는 이 인덱스의 앞 두 컬럼을 탄다.
+> **끝나지 않은 작업은 새 행으로 다시 건다** — 지금은 강제 종료뿐이다(뛰는 사람이 남으면 1분 뒤, D-83). 실행한 행은 `is_sent=true`로 이력에 남고 다음 시각의 새 행이 생긴다. 행의 `execute_at`을 바꾸지 않는 이유는 인스턴스 타이머가 ID로 걸려 있어서다 — 같은 ID가 다른 시각으로 다시 오면 이미 타이머를 든 인스턴스가 새 시각을 놓친다.
 > CHECK `ck_scheduled_job_type`: `job_type in ('MATCH_CLOSE', 'RUNNING_REMINDER', 'RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH')`
 > **정본은 이 표고 메모리 타이머는 사본이다.** 각 인스턴스가 `execute_at`에 깨도록 타이머를 걸지만 재시작하면 사라지므로, 부팅 때 `is_sent=false`를 전부 읽어 **지난 것은 즉시 실행하고 남은 것은 다시 건다**. 그래서 타이머가 여러 인스턴스에 중복으로 걸리는 것은 낭비가 아니라 이중화다 — 한 대가 죽어도 남은 대가 쏜다.
 > **실행 직전에 예약 행을 잠가 이긴 하나만 일한다** — `SELECT … FOR UPDATE`로 잠그고 `is_sent`를 다시 읽어, 이미 true면 남이 실행한 것이라 그냥 빠진다. 선점(`is_sent=true`)과 실행이 한 트랜잭션이라 실행이 실패하면 선점도 롤백되고, 잠금을 기다리던 인스턴스가 다시 시도한다. 대신 진 쪽은 이긴 쪽의 실행이 끝날 때까지 기다린다. 대상 쪽 상태 재확인은 이것과 별개로 남는다 — 예약이 아닌 경로(사용자 취소 등)로 이미 상태가 넘어가 있을 수 있다.
 > **`execute_at`을 저장하는 대가는 오프셋 변경이다** — 모집 마감 오프셋을 바꾸면 아직 실행되지 않은 `MATCH_CLOSE`의 `execute_at`을 함께 UPDATE 해야 한다. 방에서 매번 계산하지 않고 시각을 굳히는 대신 치르는 값이다.
 > **행은 지우지 않는다** — 실행 이력이 곧 "그 시각에 확정이 실제로 돌았는가"의 근거다. 보존 기간은 운영에서 정한다.
+
+### running_engine_switch (러닝 엔진 스위치)
+
+> **도메인 테이블이 아니라 운영 설정 테이블이다** — 러닝 세션 분리 동안 방 확정을 어느 엔진으로 보낼지 한 값만 담는다(D-102 · D-108). 행은 하나뿐이다. 세션으로 다 옮기면(M8) 표째 지운다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_engine_switch_id | smallint | PK | 늘 1 |
+| engine | varchar(20) | NOT NULL | `LEGACY`(옛 엔진, 메인이 러닝을 돌린다) · `SESSION`(러닝 세션 서버) |
+| created_at / updated_at | timestamp | NOT NULL | |
+
+> CHECK `ck_running_engine_switch_single_row`: `running_engine_switch_id = 1`
+> CHECK `ck_running_engine_switch_engine`: `engine in ('LEGACY', 'SESSION')`
+> **행이 없으면 `LEGACY`로 읽는다** — 넣는 것을 빠뜨려도 방 확정이 세션 쪽 토픽으로 새지 않는 쪽이다.
+> **값은 운영이 SQL로 직접 바꾼다** — 관리 API가 없다. 서버가 캐시 없이 모집 마감 · 혼자 달리기 방 생성 트랜잭션 안에서 읽어, 바꾸면 다음 확정부터 반영되고 그 방이 어느 엔진으로 갔는지가 DB와 맞는다.
+> **test · 운영은 `LEGACY` 행을 손 SQL로 넣는다** — 세션으로 돌리는 것은 전환 때(M7)다. E2E만 `SESSION`으로 켠다(`e2e_test/sql/main-cdc.sql`).
 
 ---
 
@@ -575,20 +595,20 @@
 
 ### outbox_events (아웃박스 이벤트)
 
-다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 지금은 기록 카드 음악 생성 요청(9-2 작성 확정)만 쓴다.
+다른 서비스로 보낼 이벤트를 **보내게 만든 저장과 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 앱은 Kafka에 직접 보내지 않는다 — Debezium(CDC)이 Postgres WAL에서 이 테이블의 INSERT를 읽어 Kafka로 발행한다(api-spec 9-5). 저장과 이벤트가 함께 커밋되거나 함께 롤백되므로, 롤백된 카드의 음악이 만들어지거나 커밋된 카드의 요청이 사라지는 일이 없다. 기록 카드 음악 생성 요청(9-2 작성 확정)과 러닝 세션으로 보내는 방 확정 · 사용자 변경 · 탈퇴 정리 요청(api-spec 14-1 · 14-2 · 14-5)을 쓴다.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | outbox_event_id | UUID | PK | UUIDv7. **앱이 정한다**. 이벤트마다 다르다 — Kafka 헤더 `id`로 나가 받는 쪽(AI 서버) inbox가 같은 이벤트를 두 번 처리하지 않게 거르는 키가 된다 |
-| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — 지금은 `RECORD_CARD`뿐 |
-| aggregate_id | varchar(64) | NOT NULL | 대상의 ID(기록 카드면 `record_card_id` UUID 문자열). **Kafka 메시지 key**가 된다 — 같은 카드의 이벤트는 같은 파티션으로 가 순서가 지켜진다. 대상마다 ID 타입이 다를 수 있어 문자열로 둔다 |
+| aggregate_type | enum | NOT NULL | 어떤 대상의 이벤트인지 — `RECORD_CARD` · `RUNNING_ROOM`(방 확정) · `USER`(사용자 변경 · 탈퇴 정리 요청) |
+| aggregate_id | varchar(64) | NOT NULL | 대상의 ID(기록 카드면 `record_card_id` UUID 문자열, 방 확정이면 `running_room_id`, 사용자 변경이면 `user_id`). **Kafka 메시지 key**가 된다 — 같은 카드의 이벤트는 같은 파티션으로 가 순서가 지켜진다. 대상마다 ID 타입이 다를 수 있어 문자열로 둔다 |
 | topic | varchar(100) | NOT NULL | 발행할 Kafka 토픽 이름. **앱이 환경 변수 `KAFKA_ENV`로 앞에 환경을 붙인다**(`test.record-card.music.requested`) — 개발·테스트 서버(로컬은 `dev`)가 Kafka 하나를 같이 써서 환경마다 토픽을 나눈다. Debezium은 이 값을 그대로 토픽으로 쓴다 |
 | payload | jsonb | NOT NULL | Kafka 메시지 본문 — 토픽마다 정한 JSON 그대로다(`record-card.music.requested`는 api-spec 9-5 요청 이벤트, snake_case). 값이 없는 필드도 키를 빼지 않고 `null`로 둔다 |
 | created_at | timestamp | NOT NULL | 이벤트를 쓴 시각 |
 
-> CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RECORD_CARD')`
-> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.record-card\.music\.requested$'`
-> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.record-card\.music\.requested$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
+> CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RECORD_CARD', 'RUNNING_ROOM', 'USER')`
+> CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(record-card\.music\.requested|running-room\.confirmed|user\.changed|account-cleanup\.requested)$'`
+> **배포 DB는 그 환경 토픽만 허용한다** — 같은 이름의 CHECK를 prod는 `topic ~ '^prod\.(record-card\.music\.requested|running-room\.confirmed|user\.changed|account-cleanup\.requested)$'`, test는 `^test\.`로 좁혀 손으로 만든다. 엔티티·도메인은 모든 환경에서 같은 코드라 세 환경을 허용하고(로컬은 이 엔티티로 테이블을 만든다), 배포 DB는 `KAFKA_ENV`가 잘못 들어가도 다른 환경 토픽으로 새지 않게 저장 단계에서 막는다. JPA 자동 생성(`update`)은 이미 있는 CHECK를 고치지 않으므로, 이벤트를 늘릴 때 배포 DB의 CHECK도 손으로 넓힌다
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
 > **토픽 이름은 CHECK로 막는다** — 환경 이름 오타나 없는 토픽이 들어가면 Debezium이 엉뚱한 토픽으로 보내거나 발행에 실패한다. 이벤트 종류가 늘면 식에 더한다
 > **FK를 걸지 않는다** — 이벤트는 대상에 딸린 데이터가 아니라 보낼 메시지다. 대상(카드)을 하드 삭제해도 이미 쓴 이벤트와는 상관없다
@@ -599,13 +619,13 @@
 
 ### cdc_heartbeats (CDC 하트비트)
 
-**앱이 쓰지 않는다 — 엔티티가 없다.** Debezium이 1분마다 한 줄 쓰는 테이블이다(`heartbeat.action.query`). 기록 카드가 만들어지지 않는 동안에도 Debezium이 publication 안의 변경을 받아 복제 슬롯 위치를 앞으로 밀게 한다 — 이것이 없으면 다른 테이블 쓰기로 늘어난 WAL을 슬롯이 계속 붙잡는다(docs/msa/cdc.md 「복제 슬롯」).
+**앱이 쓰지 않는다 — 엔티티가 없다.** Debezium이 1분마다 한 줄 쓰는 테이블이다(`heartbeat.action.query`). 메인 앱은 `max(created_at)`만 읽어 커넥터 heartbeat 나이 게이지를 낸다(D-129, `cdc.heartbeat-monitor.enabled`일 때) — 앱 DB 계정에 `SELECT` 권한이 있어야 한다. 기록 카드가 만들어지지 않는 동안에도 Debezium이 publication 안의 변경을 받아 복제 슬롯 위치를 앞으로 밀게 한다 — 이것이 없으면 다른 테이블 쓰기로 늘어난 WAL을 슬롯이 계속 붙잡는다(docs/msa/cdc.md 「복제 슬롯」).
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | created_at | timestamp | NOT NULL | 쓴 시각(KST 벽시계) |
 
-> **PK를 두지 않는다** — 조회하지 않고, 지울 때도 시각으로만 지운다. publication이 INSERT만 내보내므로(UPDATE·DELETE 없음) 복제용 키도 필요 없다
+> **PK를 두지 않는다** — 최신 시각 하나만 읽고, 지울 때도 시각으로만 지운다. publication이 INSERT만 내보내므로(UPDATE·DELETE 없음) 복제용 키도 필요 없다
 > **publication(`outbox_publication`)에 들어 있지만 커넥터의 `table.include.list`에는 없다** — 변경은 Debezium까지 가서 슬롯을 밀고, Kafka로는 나가지 않는다
 > **하루 지난 행은 Debezium이 같은 쿼리에서 지운다** — INSERT와 DELETE를 한 문장(CTE)으로 실행한다. DELETE는 publication이 내보내지 않는다
 > **권한**: 커넥터 DB 계정(`debezium`)에 이 테이블의 `SELECT`·`INSERT`·`DELETE`만 준다
@@ -613,24 +633,69 @@
 
 ### inbox_events (인박스 이벤트)
 
-다른 서비스에서 **받은 이벤트를 처리할 때 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 같은 이벤트가 다시 오면(Kafka는 최소 한 번 전달) PK 충돌로 걸러 두 번 처리하지 않는다. 지금은 기록 카드 음악 완료 이벤트(api-spec 9-5 `{env}.record-card.music.generated`)만 받는다. 규칙은 docs/msa/outbox-inbox.md 「받는 쪽」.
+다른 서비스에서 **받은 이벤트를 처리할 때 같은 트랜잭션에서** 한 줄 쓰는 테이블이다. 같은 이벤트가 다시 오면(Kafka는 최소 한 번 전달) PK 충돌로 걸러 두 번 처리하지 않는다. 기록 카드 음악 완료 이벤트(api-spec 9-5 `{env}.record-card.music.generated`)와 러닝 결과 · 방 콤보(api-spec 14-3 · 14-4 `{env}.running-room.result`, 전용 설정으로 켠다 — D-110)를 받는다. 규칙은 docs/msa/outbox-inbox.md 「받는 쪽」.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
 | topic | varchar(100) | PK1 | 받은 토픽 이름(`test.record-card.music.generated`). 토픽마다 이벤트 키를 정하는 쪽이 달라 키가 겹칠 수 있어 PK에 넣는다 |
 | event_id | varchar(64) | PK2 | 이벤트 키 — Kafka 헤더 `id`(완료 이벤트는 `inference_id`와 같은 값). 헤더가 없는 이벤트는 받지 않는다. 보내는 쪽이 정하는 값이라 타입을 문자열로 둔다 |
 | aggregate_id | varchar(64) | NOT NULL | 이벤트 대상의 ID(기록 카드면 `record_card_id`) — Kafka key와 같다. 대상별로 받은 이벤트를 찾을 때 쓴다 |
-| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`) |
+| payload | jsonb | NOT NULL | 받은 본문 그대로 — 무엇을 받았는지 DB에서 본다(`inference_id`·`status`·`failed_stage`·`result.error.code`). 러닝 결과 토픽은 본문이 1 MB를 넘을 수 있어 요약만 남긴다 — 참가자 결과는 방 · 사용자 · 참가 번호 · 끝 사유 · 기록 번호 · 구간 수(D-110), 방 콤보는 방 · 콤보 수(D-112) |
 | created_at | timestamp | NOT NULL | 처리한 시각 |
 
 > **write-once** — `created_at`만 둔다(§0 감사 컬럼)
 > **PK (topic, event_id)** — INSERT가 충돌하면 이미 처리한 이벤트다. 충돌을 예외로 받지 않고 `ON CONFLICT DO NOTHING`의 반영 행 수(0)로 판정한다 — 예외가 나면 트랜잭션을 더 쓸 수 없다
 > **처리와 같은 트랜잭션에서 쓴다** — 상태 변경과 함께 커밋되거나 함께 롤백된다. 처리에 실패하면 inbox 행도 남지 않아 다시 받았을 때 처리된다
-> **계약 위반 메시지는 넣지 않는다** — 처리하지 않은 메시지다(로그로 찾는다)
+> **계약 위반 메시지는 넣지 않는다** — 처리하지 않은 메시지다. 음악 완료는 로그로 찾고, 러닝 결과 · 탈퇴 정리 완료 토픽은 아래 `inbox_archived_events`에 남긴다
 > **FK를 걸지 않는다** — 대상(카드)이 지워져도 받은 기록은 남는다
 > **인덱스를 따로 두지 않는다** — 앱은 PK로만 쓴다. 대상별 조회가 생기면 `aggregate_id` 인덱스를 더한다
 > **행은 지우지 않고 남긴다** — 보관 기간과 지난 행 정리는 `outbox_events`와 함께 정한다
 > **배포 DB** — prod는 손으로 만든다(PK `pk_inbox_events`, 앱 계정에 `INSERT`·`SELECT`). test는 JPA 자동 생성(`update`)이 만든다 — CHECK가 없어 엔티티 그대로면 되고, 앱 계정이 만들어 권한을 따로 주지 않는다
+
+### inbox_archived_events (처리하지 못하고 넘긴 메시지 — 메인)
+
+러닝 결과 토픽(`{env}.running-room.result` — 14-3 · 14-4)과 탈퇴 정리 완료 토픽(`{env}.account-cleanup.completed` — 14-6, D-126)을 처리하지 못하고 넘길 때 Kafka 오류 처리기가 넘기기 직전에 새 트랜잭션으로 한 줄 쓴다(D-110). 모양은 러닝 DB의 같은 이름 표(「7. 러닝 DB」, D-105)와 같다. 음악 완료 토픽은 쓰지 않고 지금처럼 로그만 남기고 건너뛴다. 쓰기는 `INSERT … ON CONFLICT DO NOTHING`이라 같은 위치를 다시 넘겨도 한 줄이다. 보관이 실패하면 넘기지 않고 다시 받는다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| topic | varchar(100) | PK | 받은 토픽 |
+| kafka_partition | int | PK | 파티션 — `partition`은 SQL 예약어라 앞에 `kafka_`를 붙인다 |
+| kafka_offset | bigint | PK | 오프셋 — 같은 이유로 `kafka_` |
+| message_key | varchar(64) | nullable | Kafka key(러닝 결과는 방 번호, 정리 완료는 사용자 ID) — 넘으면 64자로 자른다 |
+| payload | text | nullable | 받은 본문 그대로 — JSON이 아닐 수도 있어 `jsonb`가 아니다. 결과 한 건이 1 MB를 넘을 수 있다 |
+| error | text | NOT NULL | 넘긴 까닭 — 예외 종류와 메시지 |
+| created_at | timestamp | NOT NULL | |
+
+> PK가 이벤트 키(헤더 `id`)가 아니라 메시지 위치다 — 헤더 `id`가 없는 메시지도 남긴다.
+> **넘기는 것** — 계약 위반(필수 값 · 허용값 · 배열 길이), 방 · 참가 행 없음, 같은 기록 번호에 다른 (방, 사용자), 콤보 경로 점 수 ≠ 콤보 횟수(D-111). 정리 완료는 saga 줄 없음 · 다른 사용자의 saga · 결과의 사용자가 다름 · 끝나지 않은 saga인데 계정 없음도 넘긴다(D-126). 잠깐 생긴 DB · Redis 오류는 넘기지 않고 다시 받는다.
+> 행이 하나라도 생기면 즉시 알람이다. 사람이 원인을 고쳐 다시 넣는다. 행은 지우지 않는다.
+> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 결과 리스너를 켜기 전에 있으면 된다.
+
+### saga_instances (서비스 사이 saga 진행표)
+
+메인이 지휘하는 saga의 진행표다(D-89). 지금 종류는 세션 엔진의 계정 탈퇴 하나다 — 탈퇴 접수(12-4)가 한 줄 넣고(정리 대기), 러닝 세션의 정리 완료(14-6)를 받아 계정을 지울 때 끝으로 바꾼다. 끝나지 않은 줄이 있으면 그 사용자는 탈퇴 처리 중(`DELETING`)이다(D-125) — `users`에 상태 칸을 두지 않는다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| saga_id | UUID | PK | UUIDv7. **앱이 정한다**. 정리 요청 · 완료 본문의 `saga_id`(상관 키)다 — 다시 보내도 같은 값이다 |
+| saga_type | enum | NOT NULL | saga 종류 — `ACCOUNT_DELETION` |
+| target_id | varchar(64) | NOT NULL | 대상 ID — 종류마다 ID 타입이 달라 문자열이다(탈퇴는 `user_id`). FK를 걸지 않는다 — 대상(사용자)이 지워진 뒤에도 끝난 줄이 남는다 |
+| state | enum | NOT NULL | `PENDING`(정리 대기) / `COMPLETED`(끝) |
+| attempts | int | NOT NULL | 정리 요청을 쓴 횟수 — 처음 한 번을 포함한다 |
+| next_retry_at | timestamp | nullable | 다시 보낼 시각 — 정리 대기일 때만 있다 |
+| last_error | varchar(500) | nullable | 마지막으로 끝내지 못한 까닭 |
+| created_at | timestamp | NOT NULL | 접수 시각 |
+| updated_at | timestamp | NOT NULL | |
+
+> CHECK `ck_saga_instance_type`: `saga_type in ('ACCOUNT_DELETION')`
+> CHECK `ck_saga_instance_state`: `state in ('PENDING', 'COMPLETED')`
+> CHECK `ck_saga_instance_attempts`: `attempts >= 1`
+> CHECK `ck_saga_instance_next_retry`: `(state = 'PENDING') = (next_retry_at IS NOT NULL)`
+> 다시 보낼 시각은 정리 대기일 때만 있다 — 없는 정리 대기는 다시 보내기가 찾지 못한다
+> **UNIQUE `uk_saga_instance_pending_target` `(saga_type, target_id) WHERE state = 'PENDING'`** — 끝나지 않은 건은 대상마다 하나다. 부분 인덱스라 엔티티 `@Index`로 쓸 수 없어 배포 SQL · E2E SQL(`e2e_test/sql/main-cdc.sql`)이 만든다(로컬 `update`에는 없다 — 앱은 사용자 잠금으로 먼저 줄 세운다). 탈퇴 처리 중 조회도 이 인덱스를 탄다 — 조건을 리터럴로 쓴다
+> **`payload` 칸을 두지 않는다** — D-89의 진행표에는 있었지만 탈퇴는 실을 값이 없다(D-125). 값을 싣는 종류가 생기면 그때 더한다
+> **행은 지우지 않는다** — 끝난 줄은 탈퇴 이력으로 남는다
+> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 엔진 스위치를 `SESSION`으로 켜기 전에 있어야 한다
 
 ## 4. delete_* (스냅샷/이력 테이블)
 
@@ -688,6 +753,8 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_rooms.status | MATCHING / MATCHED / STARTED / FINISHED / CANCELLED | 모집 중(마감 전) / 마감 시점 확정(인원 무관, 1인도 확정) / 시작 / **유효 기록을 남기고** 종료 / 남길 기록 없이 닫힘 — 시작 전이면 항상(인원이 0이 됐거나, 한 번도 시작되지 않은 방을 강제 종료가 닫을 때 — 이때는 인원을 줄이지 않는다), 시작 후면 유효 기록이 하나도 없을 때 |
 | oauth_users.provider | GOOGLE / KAKAO / APPLE | |
 | scheduled_jobs.job_type | MATCH_CLOSE / RUNNING_REMINDER / RUNNING_READY / RUNNING_START / RUNNING_FORCE_FINISH | 모집 마감 확정(`MATCHING`→`MATCHED`. 매칭 방은 `start_at - 마감 오프셋`, 초대 방은 `start_at - 초대 마감 오프셋`) / 시작 전 푸시(`start_at - 리마인더 오프셋`에 방에 남은 참가자에게 푸시 — 방 상태는 바꾸지 않는다) / 곧 시작 통지(`start_at - 리드타임`에 SSE `RUNNING_READY` 발행 — 방 상태는 바꾸지 않는다) / 정각 시작(`start_at`에 `MATCHED`→`STARTED`. 매칭·초대 방에만 걸고, 참가자 상태는 바꾸지 않는다) / 강제 종료(`start_at + 유예`에 남은 참가자와 방을 닫는다. 매칭·초대 방에만 건다) |
+| saga_instances.saga_type | ACCOUNT_DELETION | 세션 엔진 계정 탈퇴(D-89) — 종류가 늘면 값을 더한다 |
+| saga_instances.state | PENDING / COMPLETED | 정리 대기(다시 보낼 시각이 있다) / 끝 |
 | delete_users.gender | MALE / FEMALE | 온보딩 스냅샷 — 온보딩 전에 탈퇴하면 null |
 | delete_users.login_type | LOCAL / GOOGLE / KAKAO / APPLE | `oauth_users.provider`에 `LOCAL`을 더한 값 — 소셜 연동이 없는 계정도 표현해야 한다 |
 
@@ -721,3 +788,113 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_players.(user_id, deleted_at) | 활성 신청 조회 — 중복 신청 검사·내 매칭 상태·러닝 시작 |
 | running_players.(status, start_at) | 홈 공지 띠의 지금 달리는 사람 수(`HOME_ACTIVITY`) — `status='RUNNING'` 등치 뒤 `start_at` 범위. **부분 인덱스로 두지 않는다** — 조회가 `status`를 파라미터로 넘겨, 범용 실행 계획에서는 부분 인덱스 조건을 증명하지 못해 인덱스를 쓰지 못한다 |
 | delete_users.(email, created_at) `WHERE email IS NOT NULL` | 보관 기간 만료 정리 — 아직 신원 정보가 남은 행 조회. **부분 인덱스다** — 엔티티 `@Index`로는 조건을 표현할 수 없어 운영 DDL에만 조건이 붙는다. `email`이 선두라 정리가 끝난 대다수를 인덱스 단계에서 배제한다. 행을 지우지 않는 테이블이라 시간이 갈수록 `created_at` 단독으로는 거의 전부를 읽게 된다 |
+
+---
+
+## 7. 러닝 DB (러닝 세션 서버)
+
+> 상태: `제안` — 러닝 세션 서버(`running-session-service/`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만든다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
+> 근거: 데이터 주인 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「데이터 주인」, 이벤트 [api-spec.md](api-spec.md) 14장, 결정 D-24 · D-26 · D-90 · D-97 · D-98 · D-100.
+
+- **메인 §2와 같은 모양이 기본이다** — 옛 엔진 코드를 옮기고 메인 사본과 견주기 쉽게 한다. 모집 단계에만 쓰는 칼럼은 빼고, 세션에 필요한 칼럼만 더한다.
+- **방 · 참가 번호는 메인 것을 그대로 쓴다** — 세션은 이 둘을 새로 매기지 않는다(D-27). 기록 · 조각 번호는 세션이 매기고 1,000,000부터다(D-90).
+- **방 · 참가 · 예약은 방 확정(14-1)으로만 들어온다** — '없을 때만 넣기'다. 이미 있으면 아무것도 바꾸지 않는다. 세션이 모르는 방이면 앱이 다시 요청한다(D-98).
+- **메인 사용자 테이블은 없다** — 사용자 정보는 진행 중 참가 행에만 둔다(D-97).
+- **CHECK는 `러닝 DB CHECK`로 적는다** — §0의 `CHECK` 표기는 메인 엔티티 `@Check`와 대조하는 목록이라(spec-check) 이름이 같은 세션 CHECK와 섞이지 않게 한다. 세션 엔티티가 생기면 세션 쪽 대조를 따로 둔다.
+
+### running_rooms (러닝 방 — 확정 뒤)
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_room_id | bigint | PK | **메인 번호 그대로** — 자체 번호 생성(IDENTITY)이 없다 |
+| type | enum | NOT NULL | `SOLO` / `MATCH` / `INVITE` |
+| status | enum | NOT NULL | `MATCHED` → `STARTED` → `FINISHED` · `CANCELLED`. 모집(`MATCHING`)은 메인 것이라 없다 |
+| start_at | timestamp | NOT NULL | 예약 시작 시각 |
+| matching_closed_at | timestamp | nullable | 모집 마감 시각 — 확정 뒤 이탈 페널티의 기준. 솔로는 null |
+| force_finish_at | timestamp | nullable | 강제 종료 시각(`start_at` + 6시간). 솔로는 null |
+| close_at | timestamp | nullable | 방이 닫힌 시각 — 메인 §2와 같은 뜻(모집 마감이 아니다) |
+| target_distance | int | nullable | 방 목표 거리(미터). 솔로는 null |
+| max_player_count | int | NOT NULL | |
+| current_player_count | int | NOT NULL | 방 확정 때 `players` 수, 확정 뒤 이탈마다 줄인다 |
+| leave_cooldown_seconds | int | NOT NULL | 확정 뒤 이탈 · 노쇼 쿨다운 길이(방 확정이 싣는다) |
+| early_finish_cooldown_seconds | int | NOT NULL | 조기 종료 쿨다운 길이 |
+| created_at / updated_at | timestamp | NOT NULL | |
+
+> 러닝 DB CHECK `ck_running_room_type` · `ck_running_room_player_count` · `ck_running_room_target_distance` · `ck_running_room_close_at` — 메인 §2와 같은 식.
+> 러닝 DB CHECK `ck_running_room_status`: `status in ('MATCHED', 'STARTED', 'FINISHED', 'CANCELLED')`
+> **빼는 칼럼** — `avg_pace`(확정 뒤 읽는 곳이 없다, D-97), `deleted_at`(관리자 숨김은 정하지 않음 — architecture 「정하지 않은 것」).
+
+### running_players (참가자 — 방 배정 · 프로필 사본 포함)
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| running_player_id | bigint | PK | **메인 번호 그대로** |
+| running_room_id | bigint | FK → running_rooms, NOT NULL | 이 참가의 방. 메인의 `running_room_sessions`가 하던 배정을 이 칼럼 하나로 한다 |
+| user_id | UUID | NOT NULL | 논리 참조 — 메인 사용자 ID. 세션에 사용자 테이블이 없어 FK가 없다 |
+| status | enum | NOT NULL | 메인 §2와 같은 7값 |
+| end_reason | enum | nullable | 어떻게 끝났나 — `COMPLETED` · `GOAL_REACHED` · `EARLY_FINISH` · `FORCE_FINISHED` · `NO_SHOW` · `LEFT_AFTER_CONFIRM` · `ACCOUNT_DELETION`. 끝날 때 세션이 적는다. 참가자 결과(14-3)를 다시 만들 때 쓴다 — 메인은 이 칼럼을 두지 않고 이벤트로만 받는다 |
+| nickname | varchar(16) | nullable | 프로필 사본 — 진행 중일 때만 있다(D-97) |
+| profile_image_key | varchar(255) | nullable | 사진 S3 key(주소가 아니다 — 보낼 때 세션이 서명한다). 진행 중일 때만 있다 |
+| weight_kg | numeric(4,1) | nullable | 확정 때 몸무게 — 칼로리용. 진행 중일 때만 있다 |
+| cooldown_until | timestamp | nullable | 페널티 쿨다운이 끝나는 절대 시각 — 끝낼 때 세션이 계산해 적고 참가자 결과(14-3)에 싣는다. 다시 보내도 같은 값이다. 메인은 이 절대 시각으로 쿨다운을 건 뒤 자리를 푼다(더 늦은 만료가 이긴다, D-112). 끝난 뒤에도 남는다 — `ck_running_player_profile_cleared`에 넣지 않는다(D-103) |
+| created_at / updated_at | timestamp | NOT NULL | |
+| deleted_at | timestamp | nullable | **참가가 끝난 시각** — 비어 있으면 방에 남아 있다. 완주 · 이탈 · 노쇼 · 강제 종료 · 탈퇴 정산 모두 찍는다 |
+
+> 러닝 DB CHECK `ck_running_player_status` — 메인 §2와 같은 식.
+> 러닝 DB CHECK `ck_running_player_end_reason`: `end_reason is null or end_reason in ('COMPLETED', 'GOAL_REACHED', 'EARLY_FINISH', 'FORCE_FINISHED', 'NO_SHOW', 'LEFT_AFTER_CONFIRM', 'ACCOUNT_DELETION')`
+> 러닝 DB CHECK `ck_running_player_profile_cleared`: `deleted_at is null or (nickname is null and profile_image_key is null and weight_kg is null)` — 참가가 끝나면 프로필 · 몸무게가 남지 않는다
+> 러닝 DB CHECK `ck_running_player_ended`: `(deleted_at is null) = (end_reason is null)` — 끝난 참가는 끝난 이유가 있다
+> **방에 남은 사람** — `running_room_id = ? and deleted_at is null`. **메인의 `running_room_sessions` 표는 세션에 두지 않는다** — 그 표가 하는 재신청 행 되살리기 · `leave_count` · 방 이동은 모두 모집 단계 일이다. `is_connected`는 이름과 달리 WebSocket 연결이 아니라 배정 여부이고, 연결 상태는 세션 메모리와 세션 Redis가 맡는다.
+> **사용자 변경(14-2)** — `user_id = ? and deleted_at is null`인 행의 `nickname` · `profile_image_key`만 고친다. 행이 없으면 아무것도 하지 않는다. 그 방들을 방 번호 순으로 잠그고 고친다(D-107).
+> **빼는 칼럼** — `avg_pace` · `target_distance`(판정은 방 값) · `start_at`(방 것과 같다) · `desired_player_count`.
+
+### running_records · running_segments · running_splits · running_combos (기록 정본)
+
+메인 §2와 칼럼 · CHECK · UNIQUE가 같다. 다른 것은 번호뿐이다.
+
+| 테이블 | 번호 | 메인 사본 |
+|---|---|---|
+| running_records | `GENERATED BY DEFAULT AS IDENTITY (START WITH 1000000)` — JPA는 시작값을 못 정해 로컬 · E2E는 `running-db-extra.sql`이 맞춘다(D-103) | 받은 번호 그대로 넣는다(D-90) |
+| running_segments | `GENERATED BY DEFAULT AS IDENTITY (START WITH 1000000)` — 위와 같다 | 받은 번호 그대로 넣는다(D-90) |
+| running_splits | 세션 시퀀스 | 메인이 새로 매긴다(D-92) |
+| running_combos | 세션 시퀀스 | 메인이 새로 매긴다(D-92) |
+
+> 기록 정본은 러닝 DB다(D-24). 끝내기 확정 트랜잭션이 기록 · 조각 · 구간과 참가자 결과 아웃박스를 함께 쓴다. 콤보는 방이 닫힌 뒤 보관 트랜잭션이 쓰고 방 콤보 아웃박스를 함께 쓴다.
+
+### scheduled_jobs (세션 예약)
+
+메인 §2와 칼럼 · UNIQUE가 같다.
+
+> 러닝 DB CHECK `ck_scheduled_job_type`: `job_type in ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH')`
+> 방 확정을 넣는 트랜잭션에서 매칭 · 초대 방에만 건다(솔로는 예약 없음). 시각이 이미 지났으면 바로 돈다.
+
+### outbox_events · inbox_events · cdc_heartbeats
+
+메인 §3과 같은 모양이다.
+
+> 러닝 DB CHECK `ck_outbox_event_aggregate_type`: `aggregate_type in ('RUNNING_ROOM', 'USER')`
+> 러닝 DB CHECK `ck_outbox_event_topic`: `topic ~ '^(dev|test|prod)\.(running-room\.result|account-cleanup\.completed)$'` — 배포 DB는 그 환경 토픽만 허용한다(메인과 같은 규칙)
+> 받는 토픽은 `running-room.confirmed` · `user.changed` · `account-cleanup.requested`다. 방 확정 · 탈퇴 정리 요청은 처리하지 못해도 건너뛰지 않고 아래 `inbox_archived_events`에 보관한다([msa/outbox-inbox.md](msa/outbox-inbox.md), D-105).
+> publication · 하트비트 권한은 손 SQL이 만든다 — [msa/platform.md](msa/platform.md) 「러닝 DB CDC」.
+> 세션 앱은 `cdc_heartbeats`의 `max(created_at)`만 읽어 러닝 DB 커넥터 heartbeat 나이 게이지를 낸다(D-134, `cdc.heartbeat-monitor.enabled`일 때) — 세션 앱 계정에 `SELECT` 권한이 있어야 한다.
+
+### inbox_archived_events (처리하지 못하고 넘긴 메시지)
+
+세션만 있는 표다(D-105). Kafka 오류 처리기가 방 확정을 넘기기 직전에 새 트랜잭션으로 한 줄 쓴다. 쓰기는 `INSERT … ON CONFLICT DO NOTHING`이라 같은 위치를 다시 넘겨도 한 줄이다.
+
+| 컬럼 | 타입 | 제약 | 비고 |
+|---|---|---|---|
+| topic | varchar(100) | PK | 받은 토픽 |
+| kafka_partition | int | PK | 파티션 — `partition`은 SQL 예약어라 앞에 `kafka_`를 붙인다 |
+| kafka_offset | bigint | PK | 오프셋 — 같은 이유로 `kafka_` |
+| message_key | varchar(64) | nullable | Kafka key — 넘으면 64자로 자른다 |
+| payload | text | nullable | 받은 본문 그대로 — JSON이 아닐 수도 있어 `jsonb`가 아니다 |
+| error | text | NOT NULL | 넘긴 까닭 — 예외 종류와 메시지 |
+| created_at | timestamp | NOT NULL | |
+
+> PK가 이벤트 키(헤더 `id`)가 아니라 메시지 위치다 — 헤더 `id`가 없는 메시지도 남긴다.
+> 행이 하나라도 생기면 즉시 알람이다(D-101). 사람이 원인을 고쳐 다시 넣는다. 행은 지우지 않는다.
+
+### 세션에 없는 것
+
+메인 사용자 · 온보딩 · 로그인 수단 · 기기, 모집 단계(`running_room_sessions` · `running_room_invitations` · 매칭 중 방), 채팅, 친구 · 알림, 기록 카드, `saga_instances`, `delete_*`, `app_versions`, 공지 푸시. 쿨다운 키는 메인 Redis에 있다.

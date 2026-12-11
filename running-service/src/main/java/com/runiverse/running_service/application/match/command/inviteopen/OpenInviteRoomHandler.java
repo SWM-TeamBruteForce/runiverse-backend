@@ -1,5 +1,7 @@
 package com.runiverse.running_service.application.match.command.inviteopen;
 
+import com.runiverse.running_service.application.user.port.out.CheckAccountDeletingPort;
+import com.runiverse.running_service.application.user.exception.AccountDeletionInProgressException;
 import com.runiverse.running_service.application.common.port.out.LoadUserAvgPacePort;
 import com.runiverse.running_service.application.common.port.out.ScheduleJobPort;
 import com.runiverse.running_service.application.match.common.InviteStartPolicy;
@@ -36,6 +38,7 @@ public class OpenInviteRoomHandler implements OpenInviteRoomUsecase {
     private final ScheduleJobPort scheduleJobPort;
     private final MatchProperties matchProperties;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
+    private final CheckAccountDeletingPort checkAccountDeletingPort;
 
     @Override
     public OpenInviteRoomResult handle(OpenInviteRoomCommand command) {
@@ -48,6 +51,10 @@ public class OpenInviteRoomHandler implements OpenInviteRoomUsecase {
             throw new InviteStartAtOutOfRangeException();
         }
         UserId userId = new UserId(command.userId());
+        // 탈퇴 처리 중이면 자리를 잡지 않는다(D-125) — 계정이 곧 지워진다. 다른 기기의 access 토큰은 아직 살아 있다
+        if (checkAccountDeletingPort.isDeleting(userId)) {
+            throw new AccountDeletionInProgressException();
+        }
         // 2. 활성 신청은 매칭과 합쳐 하나다 — 매칭 대기·러닝 중이면 초대 방도 못 연다.
         //    쿨다운은 보지 않는다 — 매칭 신청만 막는다
         if (existsActiveApplicationPort.existsActive(userId)) {
