@@ -12,5 +12,11 @@ beforeSettings { settings ->
 allprojects {
 	repositories {
 		maven { url = mirror }
+		// 버전이 2.31.+처럼 열려 있으면 모든 저장소에 목록을 물어 429를 그대로 맞는다 — 이 묶음은 미러에서만 찾는다
+		withType(MavenArtifactRepository).configureEach { repo ->
+			if (repo.url.host == 'repo.maven.apache.org') {
+				repo.content { excludeGroup 'software.amazon.awssdk' }
+			}
+		}
 	}
 }

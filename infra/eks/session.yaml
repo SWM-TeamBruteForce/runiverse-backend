@@ -19,6 +19,8 @@ spec:
   template:
     metadata:
       labels: { app: session-redis }
+      # 비용 정리(Karpenter 통합)로 파드를 옮기지 않는다 — 옮기면 담긴 상태가 사라진다
+      annotations: { karpenter.sh/do-not-disrupt: "true" }
     spec:
       automountServiceAccountToken: false
       containers:
@@ -56,6 +58,8 @@ spec:
   template:
     metadata:
       labels: { app: running-session }
+      # 비용 정리(Karpenter 통합)로 파드를 옮기지 않는다 — 옮기면 러닝 WebSocket이 끊긴다
+      annotations: { karpenter.sh/do-not-disrupt: "true" }
     spec:
       serviceAccountName: running-session
       automountServiceAccountToken: false

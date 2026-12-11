@@ -214,3 +214,43 @@ jobs:
             --type String \
             --value "${PREVIOUS_IMAGE_URI}" \
             --overwrite
+
+  # EKS 배포 — 사용자 요청은 EKS가 받는다. 되돌릴 자리(ASG)가 새 이미지로 뜬 뒤에 올린다
+  # 이미지 주소만 바꾼다. infra/eks/의 매니페스트 · Secret을 바꾼 때는 손으로 적용한다(infra/eks/README.md 8)
+  runiverse-backend-prod-eks-deploy:
+    name: running-service EKS 배포
+    needs: [runiverse-backend-prod-image, runiverse-backend-prod-deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_PROD_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: runiverse-prod-eks-deploy
+
+      - name: Connect to EKS
+        run: aws eks update-kubeconfig --name runiverse
+
+      - name: Update image
+        id: update
+        env:
+          IMAGE_URI: ${{ needs.runiverse-backend-prod-image.outputs.image-uri }}
+        run: kubectl -n runiverse set image deployment/main-api app="${IMAGE_URI}"
+
+      - name: Wait for rollout
+        run: kubectl -n runiverse rollout status deployment/main-api --timeout 10m
+
+      # 새 파드가 준비되지 못하면 옛 파드가 계속 요청을 받는다 — 만들다 만 새 파드를 걷는다
+      - name: Roll back
+        if: (failure() || cancelled()) && steps.update.outcome == 'success'
+        run: |
+          kubectl -n runiverse get pods
+          kubectl -n runiverse rollout undo deployment/main-api
+          kubectl -n runiverse rollout status deployment/main-api --timeout 5m

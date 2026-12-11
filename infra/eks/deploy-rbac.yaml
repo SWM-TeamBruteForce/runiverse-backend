@@ -1,0 +1,28 @@
+# GitHub Actions(main 머지)가 메인 앱의 이미지만 바꿀 수 있게 한다 — Secret 조회 · 파드 접속 권한은 주지 않는다.
+# 그룹은 EKS 접속 항목(access entry)이 GitHub 배포 역할에 붙인다(README.md 8)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: github-deployer
+  namespace: runiverse
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [main-api]
+    verbs: [get, list, watch, patch]
+  # 되돌리기(rollout undo)가 직전 버전을 찾는다
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: github-deployer
+  namespace: runiverse
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: github-deployer }
+subjects:
+  - { apiGroup: rbac.authorization.k8s.io, kind: Group, name: github-deployer }

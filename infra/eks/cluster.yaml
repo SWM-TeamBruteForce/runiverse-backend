@@ -19,7 +19,8 @@ vpc:
   clusterEndpoints:
     publicAccess: true
     privateAccess: true
-  publicAccessCIDRs: ["${ADMIN_CIDR}"]
+  # GitHub Actions는 IP가 매번 바뀌어 주소로 거르지 못한다 — 접근은 EKS 접속 항목(IAM)이 막는다
+  publicAccessCIDRs: ["0.0.0.0/0"]
 accessConfig:
   authenticationMode: API
 iam:

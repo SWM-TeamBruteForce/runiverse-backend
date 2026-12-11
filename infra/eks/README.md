@@ -15,7 +15,7 @@
 운영 VPC의 DNS 호스트 이름이 켜져 있어야 한다 — 꺼져 있으면 노드가 클러스터에 붙지 못한다(12-10에 켰다).
 
 ```bash
-export ACCOUNT_ID=<…> VPC_ID=<…> SUBNET_B=<사설 2b> SUBNET_C=<사설 2c> ADMIN_CIDR=<작업 PC IP>/32
+export ACCOUNT_ID=<…> VPC_ID=<…> SUBNET_B=<사설 2b> SUBNET_C=<사설 2c>
 envsubst < cluster.yaml | eksctl create cluster -f -
 CLUSTER_SG=$(aws eks describe-cluster --name runiverse --query cluster.resourcesVpcConfig.clusterSecurityGroupId --output text)
 ```
@@ -113,3 +113,18 @@ aws elbv2 describe-target-health --target-group-arn "$TARGET_GROUP_ARN" --query 
 로그인 → 닉네임 변경 → 매칭 신청 · 취소 → 혼자 달리기 시작 · 끝내기 → 기록 보기. 커넥터가 `RUNNING`인지도 본다.
 
 로그는 `kubectl -n runiverse logs deploy/main-api`로 본다 — Kibana에는 아직 붙이지 않았다.
+
+## 8. 자동 배포
+
+main에 머지하면 [backend-cd-prod.yml](../../.github/workflows/backend-cd-prod.yml)이 ASG를 바꾼 뒤 EKS의 `main-api` 이미지를 바꾼다. 새 파드가 준비되지 못하면 직전 버전으로 되돌리고 실패로 끝난다(옛 파드가 계속 요청을 받는다).
+
+처음 한 번만 — GitHub 배포 역할에 EKS 조회 권한(`eks:DescribeCluster`)을 주고 `github-deployer` 그룹을 붙인다. 이 그룹은 `main-api` 배포만 고칠 수 있다.
+
+```bash
+kubectl apply -f deploy-rbac.yaml
+aws eks create-access-entry --cluster-name runiverse --principal-arn <GitHub 배포 역할> --kubernetes-groups github-deployer
+```
+
+- **이미지만 바꾼다.** `main-api.yaml`을 고쳤으면 2번의 `kubectl apply`를, Parameter Store 값을 바꿨으면 `./secrets.sh main-api` 뒤 `kubectl -n runiverse rollout restart deploy/main-api`를 손으로 한다.
+- 파드가 바뀔 때 열린 WebSocket이 끊긴다 — 러닝 시간(18–22시)에는 머지하지 않는다.
+- 손으로 되돌리기: `kubectl -n runiverse rollout undo deploy/main-api`

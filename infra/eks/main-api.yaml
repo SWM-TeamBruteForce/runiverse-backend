@@ -26,6 +26,8 @@ spec:
   template:
     metadata:
       labels: { app: main-api }
+      # 비용 정리(Karpenter 통합)로 파드를 옮기지 않는다 — 옮기면 러닝 WebSocket이 끊긴다
+      annotations: { karpenter.sh/do-not-disrupt: "true" }
     spec:
       serviceAccountName: main-api
       automountServiceAccountToken: false
@@ -33,6 +35,14 @@ spec:
       terminationGracePeriodSeconds: 60
       nodeSelector: { kubernetes.io/arch: amd64 }
       topologySpreadConstraints:
+        # 노드 하나가 죽어도 한 개는 남게 반드시 다른 노드에 — 같은 버전의 파드끼리만 세어 롤링 교체가 막히지 않는다
+        - maxSkew: 1
+          minDomains: 2
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels: { app: main-api }
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
           whenUnsatisfiable: ScheduleAnyway
