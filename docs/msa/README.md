@@ -24,7 +24,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 보이는 이름 | 문서 폴더 | 저장소 · 코드 | Kafka 계정 | 상태 |
 |---|---|---|---|---|
 | 메인 서버 | 없음 — `docs/*`가 메인 문서 | 이 저장소의 `running-service` (Gradle 프로젝트도 같은 이름) | `{env}.running-service` | 운영 중 |
-| 러닝 세션 서버 | [`running-session-service/`](running-session-service/README.md) | 같은 저장소의 별도 앱 폴더 `running-session-service/`, 패키지 `com.runiverse.running_session` — 정함 (D-78). 나눈 뒤: 저장소 · 이미지 `running-session-service` — 제안 (D-61) | `{env}.running-session-service` — 제안 (D-61) | 계획 — [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 |
+| 러닝 세션 서버 | [`running-session-service/`](running-session-service/README.md) | 저장소 `runiverse-running-session-backend`, 이미지 `running-session-service`, 패키지 `com.runiverse.running_session` — 정함 (D-136) | `{env}.running-session-service` — 제안 (D-61) | 계획 — [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 |
 | AI 전용 서버 | [`ai-server/`](ai-server/README.md) | 저장소 `runiverse-ai` (AI 쪽) | `{env}.runiverse-ai` | 운영 중 — [ai-server/README.md](ai-server/README.md) 「지금 상태」 |
 
 - **실제 이름은 이 표가 정본이다** — 폴더 이름은 보이는 이름을 따른다. AI는 폴더(`ai-server/`)와 실제 이름(`runiverse-ai`)이 다르다.
@@ -90,7 +90,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 
 | 요소 | 상태 | 자세히 |
 |---|---|---|
-| 러닝 세션 서버를 별도 저장소의 별도 서버로 | 정함 (D-47) — 옮기기 전에는 같은 저장소의 별도 앱 폴더 (D-78), 옮기는 때(운영 추출 앞)도 정함 (D-62) | [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」 |
+| 러닝 세션 서버를 별도 저장소의 별도 서버로 | 정함 (D-47) — 12-11 옮겼다 (D-136) | [running-session-service/migration.md](running-session-service/migration.md) 「단계 M0–M9」 |
 | 경계 — 매칭 방은 메인, 러닝 방(모집 마감 뒤 대기 · 이탈 · 달리기)은 세션 | 정함 (D-26, D-71, D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「경계 — 생애 단계」 |
 | 메인 ↔ 세션 이벤트 — 방 확정 · 사용자 변경 · 참가자 결과 · 탈퇴 정리 요청 · 완료 · 방 콤보 | 정함 (D-71, D-72, D-89, D-92) — 이름 · 본문은 api-spec 14장을 쓸 때 | [running-session-service/architecture.md](running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 |
 | 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 테이블 그대로 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「메인 사본과 반영」 |

@@ -37,7 +37,7 @@
 ## 🔀 옛 엔진 (러닝 세션 분리 기간, M1–M8)
 
 - [ ] 옛 엔진(`running-service/legacy-engine.txt`의 파일)을 고치지 않았다 — 고쳤으면 아래 둘 중 하나를 체크한다
-- [ ] 같은 수정을 `running-session-service/`에도 했다
+- [ ] 같은 수정을 `runiverse-running-session-backend`에도 했다
 - [ ] 새 엔진에는 필요 없다(`mirrored`) — 이유:
 
 ## 🚀 배포

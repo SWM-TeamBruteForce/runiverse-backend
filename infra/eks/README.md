@@ -38,14 +38,7 @@ kubectl -n runiverse rollout status deploy/main-api --timeout 10m
 
 ## 3. 세션
 
-러닝 DB(`runiverse_running_session`)에 [../db/running-db-schema.sql](../db/running-db-schema.sql) → `running-db-extra.sql` → [../db/running-db-accounts.sql](../db/running-db-accounts.sql)을 돌리고 5432를 `CLUSTER_SG`에 연다. `/runiverse/deploy-session/`에 `DATABASE_URL` · `DATABASE_USERNAME` · `DATABASE_PASSWORD` · `REDIS_PASSWORD`(새로 만든 값) · `KAFKA_SASL_USERNAME` · `KAFKA_SASL_PASSWORD` · `JPA_DDL=validate` · `SQL_INIT_MODE=never`를 넣는다(비밀번호는 SecureString). `envsubst`에는 바꿀 이름을 꼭 적는다 — 안 적으면 세션 Redis 비밀번호 자리가 빈 값이 된다. 세션 이미지는 ECR `runiverse/running-session`에 올린다.
-
-```bash
-export SESSION_IMAGE=<ECR 주소>/runiverse/running-session:<태그>
-./secrets.sh running-session
-envsubst '$SESSION_IMAGE' < session.yaml | kubectl apply -f -
-kubectl -n runiverse rollout status deploy/running-session --timeout 10m
-```
+별도 저장소 [runiverse-running-session-backend](https://github.com/SWM-TeamBruteForce/runiverse-running-session-backend)에서 띄운다 — 매니페스트 · Secret · 러닝 DB SQL이 거기 있다. 메인의 Secret(2번)을 먼저 넣는다(Kafka CA를 함께 쓴다). 러닝 DB 5432는 `CLUSTER_SG`에 연다.
 
 ## 4. 지표 수집 — 트래픽을 옮기기 전에
 

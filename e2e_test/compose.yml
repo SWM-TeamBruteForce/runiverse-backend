@@ -133,7 +133,7 @@ services:
   # 러닝 세션 서버 — M2는 Kafka로 방 확정 · 사용자 변경만 받는다(WS는 아직 프록시가 메인으로 보낸다).
   # 소스가 아니라 이미지로 받는다 — 세션을 다른 저장소로 옮긴 뒤(M6)에는 그 저장소가 올린 이미지를 쓴다
   session:
-    image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
+    image: ${E2E_SESSION_IMAGE:-ghcr.io/swm-teambruteforce/running-session-service:latest}
     container_name: runiverse-e2e-session
     # 메인과 같은 JWT 비밀값 · 시간대 · 로그 위치를 쓴다 — 메인이 발급한 토큰이 통과해야 한다
     env_file:
@@ -173,7 +173,7 @@ services:
   # 첫 세션이 스키마를 만든 뒤 run-e2e.sh가 띄운다
   session2:
     profiles: ["multi"]
-    image: ${E2E_SESSION_IMAGE:-running-session-service:e2e}
+    image: ${E2E_SESSION_IMAGE:-ghcr.io/swm-teambruteforce/running-session-service:latest}
     container_name: runiverse-e2e-session2
     env_file:
       - .env.test

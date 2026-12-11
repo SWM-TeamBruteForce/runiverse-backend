@@ -173,6 +173,7 @@
 | D-133 | 12-09 | 공통 | E2E 두 구성 — `E2E_ENGINE=LEGACY`(지금 운영 모양: 세션 앱 · 러닝 DB · 세션 Redis 없음, 러닝 WS도 메인, 메인 커넥터만, 결과 · 정리 완료 구독 꺼짐, 스위치 LEGACY)와 `SESSION`(기본), 한 구성 테스트는 `@SessionEngineOnly` · `@LegacyEngineOnly`, CI는 두 구성 matrix, 다중 인스턴스는 두 구성 모두 로컬 | 정함 · migration M3 · D-86 |
 | D-134 | 12-09 | 공통 | 러닝 DB heartbeat 나이 — 세션이 메인과 같은 게이지 `runiverse.cdc.heartbeat.age`를 러닝 DB `cdc_heartbeats`로 내고 `application`으로 가른다, 알람은 앱별 두 줄 | 정함 · D-92 · D-115 신선도 경보 · D-129 |
 | D-135 | 12-10 | 메인 | 메인의 러닝 예약 셋은 지금처럼 방을 만들 때 걸고, 세션이 맡으면 마감 때 거둔다 — D-99 ②와 나눈 배포를 없앤다. 엔진 스위치는 `MATCHED` · `STARTED` 방이 0일 때 바꾼다 | 정함 · D-99 · D-102 · D-113 3 · D-128 1을 바꾼다 |
+| D-136 | 12-11 | 공통 | 러닝 세션 저장소 `runiverse-running-session-backend` — 이력째 옮기고, `contracts/`는 두 저장소에 복사, 메인 E2E는 GHCR의 세션 이미지를 받는다 | 정함 · D-47 · D-61 · D-62 · migration M6, D-132 4 · 경계 검사 5를 없앤다 |
 
 ## 분리 전 결정 (10-15 ~ 11-23)
 
@@ -1519,3 +1520,16 @@
 - **이유** — 배포 한 번으로 나가고 순서 제약이 없다. `LEGACY`는 지금 운영과 같은 동작이다. 옛 엔진 실행기를 고치지 않으므로 얼림(「병행 유지」 1)에 걸리지 않는다
 - **대가** — 돌지 않은 예약도 `is_sent = true`다 — 마감이 늦지 않았으면 `sent_at < execute_at`으로 가른다. 마감이 시작 시각까지 밀리면 시작 · 강제 종료 실행과 잠금 순서가 반대라 교착이 날 수 있다 — DB가 한쪽을 되돌리고 다시 돌리기(D-128)가 잇는다. 만들 때 거는 코드를 빼는 일은 M8로 가고 그때 배포가 둘이다(migration M8). `SESSION`인 동안 거두기가 없는 버전이 떠 있으면 그 인스턴스가 마감한 방은 두 엔진이 돈다
 - **영향** — migration 「라우팅」 M3 · M5 · M8, erd `scheduled_jobs`, maintenance-checklist, metrics-convention 알람, load_test L-05
+
+### D-136 러닝 세션 저장소를 나눈다 (2026-12-11)
+
+`공통` · **정함** — D-47 · D-62의 별도 저장소를 만들고, D-61의 저장소 이름을 바꿔 정한다. D-132 4와 경계 검사 5를 없앤다
+- **결정**
+  1. **저장소 이름은 `runiverse-running-session-backend`** — 이미지 이름은 `running-session-service` 그대로 둔다. `running-session-service/` 폴더의 커밋 이력을 함께 옮긴다.
+  2. **계약은 복사한다** — `contracts/`(Kafka 계약 · 골든 트랙)를 두 저장소에 같은 내용으로 둔다. 한쪽을 고치면 다른 쪽도 고친다. 골든 트랙 기대값은 메인에서만 만든다.
+  3. **메인 ↔ 세션 E2E는 메인 저장소에 남는다** — 세션 저장소의 `main`이 GHCR에 올린 공개 이미지 `running-session-service:latest`를 받아 돌린다.
+  4. **배포는 저장소마다 한다** — 세션 저장소의 `main` 머지가 EKS의 `running-session`만 바꾼다. 배포 역할도 그 파드만 고칠 수 있다.
+  5. **두 폴더를 함께 봐야 하는 검사를 없앤다** — `check_engine_copies.py`(D-132 4) · `check_db_boundary.py`(경계 검사 5).
+- **버린 대안** — 계약을 GitHub Packages로 내기 — 이틀 남은 일정에 배포 길 하나가 더 생긴다 / 세션 이미지를 비공개로 두고 CI에 읽기 토큰 주기 — 저장소가 이미 공개다
+- **대가** — 계약과 계산 클래스가 갈라져도 한쪽 CI는 모른다. 골든 트랙 테스트와 메인 E2E가 잡는다. 세션 `main`이 깨진 이미지를 올리면 메인 E2E도 실패한다
+- **영향** — migration M6 · 「경계 검사」 · 「병행 유지」, README 「서비스 이름」, CLAUDE.md, e2e_test

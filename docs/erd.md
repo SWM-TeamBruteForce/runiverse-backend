@@ -793,7 +793,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 
 ## 7. 러닝 DB (러닝 세션 서버)
 
-> 상태: `제안` — 러닝 세션 서버(`running-session-service/`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만든다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
+> 상태: `제안` — 러닝 세션 서버(별도 저장소 `runiverse-running-session-backend`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만든다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
 > 근거: 데이터 주인 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「데이터 주인」, 이벤트 [api-spec.md](api-spec.md) 14장, 결정 D-24 · D-26 · D-90 · D-97 · D-98 · D-100.
 
 - **메인 §2와 같은 모양이 기본이다** — 옛 엔진 코드를 옮기고 메인 사본과 견주기 쉽게 한다. 모집 단계에만 쓰는 칼럼은 빼고, 세션에 필요한 칼럼만 더한다.

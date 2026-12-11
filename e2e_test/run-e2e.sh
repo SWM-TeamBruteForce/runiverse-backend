@@ -9,8 +9,9 @@ GRADLEW="$(dirname "${E2E_DIR}")/running-service/gradlew"
 # compose의 ${E2E_IMAGE} 치환은 셸 환경변수만 읽는다 (.env.test는 컨테이너 안으로만 들어간다).
 # CI는 워크플로가 ECR 태그를 넣어주고, 로컬은 직접 빌드한 기본 태그로 떨어진다.
 export E2E_IMAGE="${E2E_IMAGE:-runiverse-backend:e2e}"
-# 세션도 이미지로 받는다 — CI는 워크플로가 넣고, 로컬은 직접 빌드한 기본 태그로 떨어진다
-export E2E_SESSION_IMAGE="${E2E_SESSION_IMAGE:-running-session-service:e2e}"
+# 세션은 별도 저장소(runiverse-running-session-backend)의 main이 올린 이미지를 받는다.
+# 고치는 중인 세션을 보려면 그 저장소에서 빌드한 태그를 넣는다
+export E2E_SESSION_IMAGE="${E2E_SESSION_IMAGE:-ghcr.io/swm-teambruteforce/running-session-service:latest}"
 # 테스트 코드가 읽을 값 — 여기서 한 번만 정하고 아래 헬스체크와 공유한다.
 # 경로 프록시(8000)로 들어간다 — 운영처럼 길을 나누는 앞단을 거쳐도 기존 E2E가 그대로 통과해야 한다(M1)
 export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:8000/api/v1}"
@@ -112,6 +113,10 @@ cleanup() {
 }
 trap cleanup EXIT
 echo "===== E2E 스택 기동 (${E2E_ENGINE} · ${E2E_IMAGE}) ====="
+# 로컬에 남은 옛 latest로 돌지 않게 먼저 받는다
+if [ "${E2E_ENGINE}" = "SESSION" ] && [[ "${E2E_SESSION_IMAGE}" == ghcr.io/* ]]; then
+  docker pull --quiet "${E2E_SESSION_IMAGE}"
+fi
 # --wait: postgres·redis의 healthcheck가 통과할 때까지 블로킹한다
 compose up --detach --wait "${SERVICES[@]}"
 # 앱 이미지(temurin jre)에 curl이 있다고 보장할 수 없어 준비 확인은 호스트에서 한다

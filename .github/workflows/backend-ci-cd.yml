@@ -42,20 +42,10 @@ jobs:
         working-directory: .
         run: python3 .claude/skills/spec-check/scripts/check_legacy_engine.py
 
-      # 경계 검사 5 — 한 서비스의 SQL · JPQL이 다른 서비스 DB에만 있는 테이블을 쓰면 실패한다
-      - name: Check DB boundary
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_db_boundary.py
-
       # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
       - name: Check sync call allowlist
         working-directory: .
         run: python3 .claude/skills/spec-check/scripts/check_sync_calls.py
-
-      # 병행 유지 3 — 세션이 복사한 끝내기 계산 클래스는 패키지 이름만 빼고 메인과 같다(의도한 차이는 스크립트 목록에 결정 번호와 함께)
-      - name: Check engine copies
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_engine_copies.py
 
       # java 21 설치
       - name: Set up Java 21
@@ -73,39 +63,6 @@ jobs:
         run: chmod +x gradlew
 
       # 단위 테스트 진행
-      - name: Run unit tests
-        run: ./gradlew test --no-daemon
-
-  # 러닝 세션 서버 단위 테스트 — 별도 Gradle 프로젝트라 따로 돈다(D-78). 메인 테스트와 나란히 돈다
-  running-session-service-test:
-    name: running-session-service 테스트 진행
-    runs-on: ubuntu-24.04
-
-    defaults:
-      run:
-        working-directory: running-session-service
-
-    steps:
-      - name: Checkout backend
-        uses: actions/checkout@v6
-      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
-      - name: Use Maven Central mirror
-        working-directory: .
-        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-          cache-dependency-path: |
-            running-session-service/*.gradle*
-            running-session-service/gradle/wrapper/gradle-wrapper.properties
-
-      - name: Grant execute permission for Gradle
-        run: chmod +x gradlew
-
       - name: Run unit tests
         run: ./gradlew test --no-daemon
 
@@ -185,7 +142,7 @@ jobs:
   # E2E 테스트 진행
   runiverse-backend-e2e-test:
     name: running-service E2E 테스트 진행 (${{ matrix.engine }})
-    needs: [runiverse-backend-docker-build, running-session-service-test]
+    needs: runiverse-backend-docker-build
     runs-on: ubuntu-24.04
     # 두 구성 — LEGACY는 지금 운영 모양(세션 앱 없음 · 스위치 LEGACY), SESSION은 두 앱과 세션 엔진(D-133).
     # 하나가 실패해도 다른 구성의 결과는 끝까지 본다
@@ -217,8 +174,6 @@ jobs:
             e2e_test/*.gradle*
             running-service/*.gradle*
             running-service/gradle/wrapper/gradle-wrapper.properties
-            running-session-service/*.gradle*
-            running-session-service/gradle/wrapper/gradle-wrapper.properties
       # 도커 빌드 컨텍스트에 들어갈 실행 가능한 jar (aws에 ECR의 권한이 push 뿐임으로 이를 유지하자)
       - name: Build bootJar
         working-directory: running-service # 통째로 뒤집어 쓰는 것임으로 이걸 쓰는 순간 root를 기준으로 진행
@@ -228,14 +183,7 @@ jobs:
       - name: Build E2E image
         working-directory: running-service
         run: docker build --tag runiverse-backend:e2e .
-      # 러닝 세션 서버도 같은 방식으로 굽는다 — 태그는 run-e2e.sh의 기본값과 같아야 한다.
-      # 세션을 다른 저장소로 옮긴 뒤(M6)에는 그 저장소가 올린 이미지를 E2E_SESSION_IMAGE로 받는다
-      - name: Build session bootJar
-        working-directory: running-session-service
-        run: ./gradlew bootJar -x test --no-daemon
-      - name: Build session E2E image
-        working-directory: running-session-service
-        run: docker build --tag running-session-service:e2e .
+      # 러닝 세션 앱은 별도 저장소(runiverse-running-session-backend)가 올린 이미지를 스크립트가 받는다
       # compose 기동 -> 헬스체크 대기 -> 테스트 -> 정리까지 스크립트가 책임진다
       - name: Run E2E tests
         env:

@@ -42,20 +42,10 @@ jobs:
         working-directory: .
         run: python3 .claude/skills/spec-check/scripts/check_legacy_engine.py
 
-      # 경계 검사 5 — 한 서비스의 SQL · JPQL이 다른 서비스 DB에만 있는 테이블을 쓰면 실패한다
-      - name: Check DB boundary
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_db_boundary.py
-
       # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
       - name: Check sync call allowlist
         working-directory: .
         run: python3 .claude/skills/spec-check/scripts/check_sync_calls.py
-
-      # 병행 유지 3 — 세션이 복사한 끝내기 계산 클래스는 패키지 이름만 빼고 메인과 같다(의도한 차이는 스크립트 목록에 결정 번호와 함께)
-      - name: Check engine copies
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_engine_copies.py
 
       # java 21 설치
       - name: Set up Java 21
@@ -75,37 +65,3 @@ jobs:
       # 단위 테스트 진행
       - name: Run unit tests
         run: ./gradlew test --no-daemon
-
-  # 러닝 세션 서버 — 별도 Gradle 프로젝트라 따로 돈다(D-78). 메인 job과 나란히 돈다
-  running-session-service-test:
-    name: running-session-service 테스트 진행
-    runs-on: ubuntu-24.04
-
-    defaults:
-      run:
-        working-directory: running-session-service
-
-    steps:
-      - name: Checkout backend
-        uses: actions/checkout@v6
-      # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
-      - name: Use Maven Central mirror
-        working-directory: .
-        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-          cache-dependency-path: |
-            running-session-service/*.gradle*
-            running-session-service/gradle/wrapper/gradle-wrapper.properties
-
-      - name: Grant execute permission for Gradle
-        run: chmod +x gradlew
-
-      # 단위 테스트 + 실행 jar까지 — jar가 만들어지는지도 본다
-      - name: Run unit tests and build
-        run: ./gradlew test bootJar --no-daemon

@@ -1,2 +1,0 @@
-org.springframework.context.ApplicationListener=\
-com.runiverse.running_session.infrastructure.config.DefaultTimeZoneInitializer

@@ -23,7 +23,6 @@ from pathlib import Path
 
 APPS = {
     "메인": "running-service",
-    "세션": "running-session-service",
 }
 # src/main/java 아래 경로 → 분류. 서비스 사이 호출을 더할 때는 architecture 「동기 호출 허용 목록」 번호를 적는다
 ALLOWED = {
@@ -31,9 +30,6 @@ ALLOWED = {
         "com/runiverse/running_service/infrastructure/oauth/OauthRestClientConfig.java": "외부",
         "com/runiverse/running_service/infrastructure/oauth/kakao/KakaoOauthClient.java": "외부",
         "com/runiverse/running_service/infrastructure/weather/OpenMeteoWeatherClient.java": "외부",
-    },
-    "세션": {
-        "com/runiverse/running_session/infrastructure/weather/OpenMeteoWeatherClient.java": "외부",
     },
 }
 CATEGORY_RE = re.compile(r"^(외부|#\d+)$")
