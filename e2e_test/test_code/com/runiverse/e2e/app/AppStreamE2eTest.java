@@ -6,9 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
@@ -17,9 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("배포 이미지 대상 앱 스트림 E2E 테스트")
 class AppStreamE2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");   // 호스트 시간대로 만들면 슬롯이 어긋난다
     // 다른 매칭 테스트와 한 방에 합쳐지지 않게 그쪽이 쓰지 않는 슬롯·거리를 쓴다
-    private static final LocalDateTime SLOT = LocalDate.now(APP_ZONE).plusDays(1).atTime(21, 0);
+    private static final LocalDateTime SLOT = RUN_DATE.plusDays(1).atTime(21, 0);
     private static final int DISTANCE = 5000;
     // 대기 인원은 서버 주기(app-stream.home-waiting-interval=10s)마다 온다 — 연결한 순간에 따라 거의 한 주기를 기다린다
     private static final Duration HOME_NOTICE_TIMEOUT = Duration.ofSeconds(45);

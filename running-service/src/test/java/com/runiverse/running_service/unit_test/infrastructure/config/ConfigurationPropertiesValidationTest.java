@@ -5,7 +5,6 @@ import com.runiverse.running_service.infrastructure.oauth.google.GoogleOauthProp
 import com.runiverse.running_service.infrastructure.oauth.kakao.KakaoOauthProperties;
 import com.runiverse.running_service.infrastructure.security.CorsProperties;
 import com.runiverse.running_service.infrastructure.security.jwt.JwtProperties;
-import com.runiverse.running_service.infrastructure.websocket.WebSocketProperties;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.util.unit.DataSize;
 
 import java.time.Duration;
 import java.util.List;
@@ -118,20 +116,6 @@ class ConfigurationPropertiesValidationTest {
 
         // then
         assertThat(paths(violations)).containsExactly("clientId");
-    }
-
-    @Test
-    @DisplayName("러닝 WebSocket 경로가 비면 위반이다")
-    void webSocketRejectsBlankEndpoint() {
-        // given -> @NotNull은 빈 문자열을 통과시킨다
-        WebSocketProperties properties = new WebSocketProperties(
-                Duration.ofMinutes(2), DataSize.ofKilobytes(64), "");
-
-        // when
-        Set<ConstraintViolation<WebSocketProperties>> violations = validator.validate(properties);
-
-        // then
-        assertThat(paths(violations)).containsExactly("runningEndpoint");
     }
 
     private static <T> List<String> paths(Set<ConstraintViolation<T>> violations) {

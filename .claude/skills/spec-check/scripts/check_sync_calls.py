@@ -29,7 +29,6 @@ ALLOWED = {
     "메인": {
         "com/runiverse/running_service/infrastructure/oauth/OauthRestClientConfig.java": "외부",
         "com/runiverse/running_service/infrastructure/oauth/kakao/KakaoOauthClient.java": "외부",
-        "com/runiverse/running_service/infrastructure/weather/OpenMeteoWeatherClient.java": "외부",
     },
 }
 CATEGORY_RE = re.compile(r"^(외부|#\d+)$")

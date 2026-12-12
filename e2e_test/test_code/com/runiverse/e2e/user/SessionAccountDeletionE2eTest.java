@@ -2,7 +2,6 @@ package com.runiverse.e2e.user;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +19,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 세션 엔진의 탈퇴 saga(D-89 · D-125) — 메인 쪽 끝까지. 접수(12-4) → 정리 요청(14-5) → 세션 정산 → 정리 완료(14-6) →
 // 메인이 결과를 반영하고 계정을 지운다. 세션 쪽 정산 자체는 SessionAccountCleanupE2eTest가 본다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 엔진 탈퇴 E2E 테스트")
 class SessionAccountDeletionE2eTest extends E2eTestSupport {
 

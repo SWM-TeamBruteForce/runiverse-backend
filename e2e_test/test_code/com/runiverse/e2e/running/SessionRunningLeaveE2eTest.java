@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import com.runiverse.e2e.SseStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -12,7 +11,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -22,13 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 확정 뒤 이탈(D-123) — 앱은 러닝 WS로 RUNNING_LEAVE를 보내고 RUNNING_LEFT를 받는다. 시작하지 않은 참가만 나가고,
 // 남은 사람은 RUNNING_MEMBERS_UPDATED를 받는다. 결과는 아웃박스 → CDC로 메인에 반영된다(참가 상태 · 쿨다운 · 방 닫기).
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 확정 뒤 이탈 E2E 테스트")
 class SessionRunningLeaveE2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(14);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(14);
     private static final int DISTANCE = 3000;
     private static final Duration MEMBERS_TIMEOUT = Duration.ofSeconds(10);
     // 아웃박스 → CDC → Kafka를 건너 메인에 반영되기까지 — 두 이벤트의 도착 순서는 보장되지 않아 한꺼번에 모은다

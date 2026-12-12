@@ -55,7 +55,7 @@
 
 ## 워크로드
 
-**상태** — 제안 (D-41). ai-server는 AI 쪽이 정한다 (「정하지 않은 것」 6).
+**상태** — 제안 (D-41). ai-server는 12-12에 올렸다 (D-139, `infra/eks/ai-server.yaml`).
 
 E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로 돌린다. 세션 저장소의 배포물이 나오면(M6 뒤) session-* 두 워크로드는 그 이미지로 바뀐다. 포트와 역할 플래그는 migration 「선행 조건」에 있다.
 
@@ -205,7 +205,7 @@ E3–E4에서는 한 이미지를 역할 플래그로 나눠 세 워크로드로
 | E3 | 같은 이미지를 세 워크로드로 — 증거이며 관문이 아니다 | M1–M3 | R2·R3·R7·R8·R9 결과가 [load_test/msa/RESULTS.md](../../load_test/msa/RESULTS.md) 「회차 색인」에 있다 |
 | E4 | 운영 EKS — 아직 함대만 나눈 모놀리스 | M4 전후 | 운영 슬롯 2주가 PREREG 「후보 기준」을 넘는다. 불변식 I1–I4 어긋남 0 |
 | E5 | 코드 · 데이터 분리 | M1–M7 | `K-SC6-2` · `K-SC6-4` 통과, 대조 누락 0(I5). `K-R4-1` · `K-R5-1` · `K-R5-2` · `K-R6-1` · `K-SC3-4` · `K-SC4-5`는 D-95에서 `안 돌림` — EKS 단계에서 다시 정한다 |
-| E6 | AI 서버 EKS — 우리 EKS가 자리 잡은 뒤 같은 클러스터에 합류할 수 있다 (D-75) | — | AI 쪽이 정한다 |
+| E6 | AI 서버 EKS — 우리 EKS가 자리 잡은 뒤 같은 클러스터에 합류할 수 있다 (D-75) | — | 됨 (12-12, D-139) |
 | E7 | 다듬기 | M8 뒤 | 없음 — 증거가 필요하다고 할 때 한다 |
 
 ### E0 측정 (지금 ASG)
@@ -246,6 +246,8 @@ M0와 같은 할 일이다 — [running-session-service/migration.md](running-se
 - [ ] R4·R5·R6. E3까지의 결과가 나빠지지 않았는지 본다
 
 ### E6 AI 서버 EKS
+**됨 (12-12, D-139)** — 실제로는 아래 제안과 달리 일반 노드 풀 · 1대 · `Recreate`(KEDA · spot 없음), Pod Identity로 SageMaker · S3, amd64로 올렸다.
+
 AI 쪽이 준비되고 정하면 한다. `spot` 풀, KEDA Kafka 지연 + SQS, SageMaker·S3용 Pod Identity, arm64 휠을 쓴다. 파티션이 1이라 병렬도도 1이다([kafka.md](kafka.md) 「정하지 않은 것」 1). 실행 환경은 [ai-server/architecture.md](ai-server/architecture.md) 「실행 환경」, 진행 상태는 [running-session-service/README.md](running-session-service/README.md) 「진행 단계」 E6 행.
 
 ### E7 다듬기
@@ -264,5 +266,5 @@ AI 쪽이 준비되고 정하면 한다. `spot` 풀, KEDA Kafka 지연 + SQS, Sa
 3. ~~test 데이터 면~~ — **정했다 → D-75**: test는 EKS 없이 compose라 데이터도 test EC2(또는 compose)에 둔다.
 4. **클러스터 안 Prometheus** — KEDA의 Prometheus 트리거는 클러스터에서 조회할 수 있는 Prometheus가 있어야 한다. 이것을 '앱만'(D-48)에 들어가는 허용 인프라로 볼지, KEDA가 모니터링 EC2의 Prometheus를 직접 보게 할지.
 5. **모니터링 EC2에 닿는 길** — prod 클러스터의 remote_write와 Filebeat가 운영 모니터링 EC2에 닿아야 한다(같은 VPC인지 확인). test는 클러스터가 없어(D-75) 지금처럼 부하 시험 때만 test VPC에 모니터링 EC2를 따로 띄운다.
-6. **ai-server 워크로드의 주인** — 클러스터에 올릴지, 언제 올릴지, 어떤 자원을 쓸지는 AI 쪽이 정한다(ai-server/architecture 「실행 환경」).
+6. ~~ai-server 워크로드의 주인~~ — **정했다 → [decisions.md](decisions.md) D-139**: 우리 EKS `ai-server`.
 7. ~~Kubernetes 동작을 검증할 곳~~ — **정했다 → D-76**: 필요한 날만 임시 EKS를 띄웠다 지운다(하루 약 $7).

@@ -3,7 +3,7 @@ package com.runiverse.running_service.unit_test.recordcard.application;
 import com.runiverse.running_service.application.recordcard.common.RouteArtConverter;
 import com.runiverse.running_service.application.recordcard.common.RouteArtConverter.Point;
 import com.runiverse.running_service.application.running.common.PolylineDecoder;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

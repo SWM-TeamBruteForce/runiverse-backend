@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -25,16 +24,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 메인 매칭 → 메인 모집 마감(밀린 예약 다시 돌리기, D-128) → 방 확정 아웃박스 → 메인 커넥터 CDC → 세션 확정 · 예약 →
 // 대기 입장 · 곧 시작 · 시작 · 콤보 · 끝내기 → 결과 · 방 콤보 아웃박스 → 러닝 DB 커넥터 CDC → 메인 사본 반영 →
 // 6-1 · 6-2 · 7-1 → 세션 기록에 기록 카드(9-1 · 9-2). CDC 끝-끝 지연 지표와 대조 수(I5)도 본다.
-// 마감이 돌게 하려고 메인 방의 시작 시각을 곧으로 당기고 마감 예약만 기준(5분)보다 앞으로 돌린다. 메인이 만들 때 건
-// 곧 시작 · 시작 · 강제 종료 예약은 마감이 거둔다(D-135) — 남으면 옛 엔진이 세션 방을 시작하거나 노쇼로 닫는다.
+// 마감이 돌게 하려고 메인 방의 시작 시각을 곧으로 당기고 마감 예약만 기준(5분)보다 앞으로 돌린다. 곧 시작 · 시작 · 강제 종료
+// 예약은 메인에 없다 — 세션이 방 확정을 받을 때 건다(D-140).
 // 끝내기는 짧은 트랙의 조기 종료라 두 사람 모두 페널티 이탈이다(목표 3 km의 80% 미만)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 전체 흐름(매칭 → CDC → 세션 러닝 → CDC → 결과 · 기록 카드) E2E 테스트")
 class SessionRunningFullFlowE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(17);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(17);
     private static final int DISTANCE = 3000;
     // 시작까지 — 마감(1초 주기) · 메인 커넥터 CDC · 세션 확정 · 두 사람 대기 입장이 곧 시작(시작 10초 전)보다 먼저 끝나야 한다
     private static final int STARTS_IN_SECONDS = 45;
@@ -94,7 +92,7 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
         assertThat(start).as("메인 방의 시작 시각을 당기지 못했다 — 방이 MATCHING이 아니었다")
                 .isBefore(LocalDateTime.now(APP_ZONE).plusSeconds(STARTS_IN_SECONDS + 5));
 
-        // then - 메인이 마감하며 확정을 아웃박스에 쓴다 — 이 행은 SESSION 갈래에서만 생긴다(LEGACY는 만들 때 건 예약을 그대로 쓴다)
+        // then - 메인이 마감하며 확정을 아웃박스에 쓴다
         assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
                 rows -> rows.equals(List.of("MATCHED"))))
                 .as("메인이 마감하지 않았다 — MATCH_CLOSE 예약의 is_sent · failed_attempts를 본다")
@@ -104,11 +102,9 @@ class SessionRunningFullFlowE2eTest extends E2eTestSupport {
         assertThat(queryMainDb("SELECT payload->>'start_at' || '|' || jsonb_array_length(payload->'players') "
                 + "FROM outbox_events WHERE topic = 'test.running-room.confirmed' AND aggregate_id = '" + room + "'"))
                 .containsExactly(startAt + "+09:00|2");
-        // 만들 때 건 옛 엔진 예약은 마감이 거뒀다(D-135) — 슬롯 시각(17일 뒤)보다 먼저 실행됨으로 적혀 돌지 않는다.
-        // 진짜로 돌았다면 적힌 시각이 예약 시각보다 늦다
-        assertThat(queryMainDb("SELECT job_type || '|' || is_sent || '|' || (sent_at < execute_at) FROM scheduled_jobs WHERE target_id = '" + room
-                + "' AND job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH') ORDER BY job_type"))
-                .containsExactly("RUNNING_FORCE_FINISH|true|true", "RUNNING_READY|true|true", "RUNNING_START|true|true");
+        // 메인이 이 방에 건 예약은 마감 · 리마인더뿐이다 — 곧 시작 · 시작 · 강제 종료는 세션이 건다(D-140)
+        assertThat(queryMainDb("SELECT job_type FROM scheduled_jobs WHERE target_id = '" + room
+                + "' ORDER BY job_type")).containsExactly("MATCH_CLOSE", "RUNNING_REMINDER");
 
         // then - 메인 커넥터 CDC로 세션에 닿아 같은 시각으로 확정되고 세 예약이 걸린다
         assertThat(awaitRunningDb("SELECT count(*) FROM running_players WHERE running_room_id = " + room,

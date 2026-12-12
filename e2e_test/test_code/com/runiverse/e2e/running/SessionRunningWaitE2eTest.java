@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -22,13 +20,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 세션 확정 뒤 대기 입장(M3 4단계, D-119) — RUNNING_WAIT는 상태를 바꾸지 않고 연결만 방에 올린다.
 // 대기 중 끊김은 퍼지지 않고, 다시 붙으면 옛 연결은 4001로 닫히며, 같은 소켓으로 RUNNING_START를 이어 간다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 확정 뒤 대기 입장 E2E 테스트")
 class SessionRunningWaitE2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(5);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(5);
     private static final int DISTANCE = 3000;
     // compose localstack이 만드는 사용자 자산 버킷 — .env.test의 S3_USER_ASSET_BUCKET과 같다
     private static final String USER_ASSET_BUCKET = "runiverse-e2e-user-asset";

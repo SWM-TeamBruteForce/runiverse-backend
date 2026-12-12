@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -15,7 +14,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 세션 러닝 WS의 연결 갈아타기(M3 3-2, D-118) — 같은 사람이 다시 붙으면 옛 연결만 4001로 닫히고 새 연결은 남는다.
 // 다른 인스턴스는 세션 Redis 방 채널(running-session:room:*)로 알린다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 연결 갈아타기 E2E 테스트")
 class SessionRunningSupersedeE2eTest extends E2eTestSupport {
 

@@ -3,7 +3,6 @@ package com.runiverse.e2e.running;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -12,7 +11,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -23,14 +21,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 탈퇴 정리(D-89 · D-93) — 세션 쪽 단계. 메인 접수(12-4)를 거치지 않고 정리 요청(14-5)을 Kafka에 직접 넣고,
 // 세션이 참가를 정산해 정리 완료(14-6)를 러닝 DB 아웃박스에 쓰는 것 · 그 사용자의 러닝 연결이 닫히는 것을 본다.
 // 메인이 정리 완료를 받아 지우는 것은 SessionAccountDeletionE2eTest가 본다 — 여기서는 메인 진행표에 saga만 맞춰 둔다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 탈퇴 정리 E2E 테스트")
 class SessionAccountCleanupE2eTest extends E2eTestSupport {
 
     private static final String REQUESTED = "account-cleanup.requested/requested";
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(15);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(15);
     private static final int DISTANCE = 3000;
     private static final Duration TIMEOUT = Duration.ofSeconds(15);
 

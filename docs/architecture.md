@@ -63,7 +63,7 @@ legacy/
 ```
 
 - **러닝 세션 서버는 별도 앱이다** — 별도 저장소 [runiverse-running-session-backend](https://github.com/SWM-TeamBruteForce/runiverse-running-session-backend)(패키지 `com.runiverse.running_session`)에 같은 레이어 모양으로 있다. 메인과 서로 import할 수 없다 — 같이 쓰던 코드는 복사하고 동등성 테스트로 맞춘다(docs/msa/running-session-service/migration.md 「앱 모양」).
-- **옛 러닝 엔진은 M8에 지운다** — `running-service/legacy-engine.txt`의 클래스를 새 파일에서 쓰지 않는다. CI의 경계 검사(`check_legacy_engine.py`)가 막는다(migration.md 「경계 검사」).
+- **러닝(WS · 끝내기)은 세션만 한다** — 메인의 옛 러닝 엔진은 M8에 지웠다(D-140). 메인은 매칭 · 방 확정 보내기 · 세션 결과 사본 · 결과 조회(6-1 · 6-2 · 7-1)를 맡는다.
 
 ## 요청 흐름
 

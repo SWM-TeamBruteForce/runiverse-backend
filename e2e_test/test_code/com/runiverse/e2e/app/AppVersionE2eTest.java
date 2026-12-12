@@ -1,14 +1,12 @@
 package com.runiverse.e2e.app;
 
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.RunningWebSocket;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 최소·최신 버전은 run-e2e.sh가 sql/app-versions.sql로 넣는다 —
@@ -141,16 +139,6 @@ class AppVersionE2eTest extends E2eTestSupport {
         assertThat(android.status()).isEqualTo(200);
         assertThat(ios.status()).isEqualTo(200);
         assertThat(oldAndroid.status()).isEqualTo(403);
-    }
-
-    @Test
-    @DisplayName("구버전 앱은 러닝 WebSocket에도 연결하지 못한다")
-    void rejectsOldAppHandshake() {
-        // when - then - 핸드셰이크도 HTTP 요청이라 같은 검사를 지난다. 토큰보다 먼저라 401이 아니다.
-        // 메인 옛 엔진 WS만 본다 — 세션 핸드셰이크는 최소 버전을 보지 않고 스플래시 관문에 기댄다(D-117)
-        assertThatThrownBy(() -> connectMainRunningWebSocket(null, appVersion("ANDROID", "1.0.9")))
-                .isInstanceOf(RunningWebSocket.HandshakeFailedException.class)
-                .hasMessageContaining("403");
     }
 
     private static Map<String, String> appVersion(String platform, String versionName) {

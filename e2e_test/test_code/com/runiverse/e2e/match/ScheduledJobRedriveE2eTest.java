@@ -1,13 +1,10 @@
 package com.runiverse.e2e.match;
 
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.LegacyEngineOnly;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,9 +14,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("배포 이미지 대상 밀린 예약 다시 돌리기 E2E 테스트")
 class ScheduledJobRedriveE2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(16);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(16);
     private static final int DISTANCE = 10000;
 
     @Test
@@ -38,78 +34,14 @@ class ScheduledJobRedriveE2eTest extends E2eTestSupport {
     }
 
     @Test
-    @SessionEngineOnly
-    @DisplayName("세션 엔진이면 마감이 그 방의 러닝 예약 셋만 거둬, 시각이 지나도 메인이 시작 · 강제 종료하지 않는다(D-135)")
-    void closeCancelsMainRunningJobsOnSession() {
-        // given
-        long room = openRoom(19);
-        long neighbor = openRoom(21);
-
+    @DisplayName("방을 만들면 모집 마감 · 리마인더 예약 둘만 건다 — 대기 · 시작 · 강제 종료는 방 확정을 받은 세션이 건다(D-140)")
+    void schedulesOnlyMainJobs() {
         // when
-        missJob(room, "MATCH_CLOSE");
-        awaitRoomStatus(room, "MATCHED");
-
-        // then - 러닝 셋만 예약 시각 전에 실행됨으로 적힌다. 리마인더와 옆 방은 그대로다
-        assertThat(queryMainDb("SELECT job_type || '|' || is_sent || '|' || coalesce((sent_at < execute_at)::text, '-') "
-                + "FROM scheduled_jobs WHERE target_id = '" + room + "' AND job_type <> 'MATCH_CLOSE' ORDER BY job_type"))
-                .containsExactly("RUNNING_FORCE_FINISH|true|true", "RUNNING_READY|true|true",
-                        "RUNNING_REMINDER|false|-", "RUNNING_START|true|true");
-        assertThat(queryMainDb("SELECT count(*) FROM scheduled_jobs WHERE target_id = '" + neighbor
-                + "' AND is_sent = false")).containsExactly("5");
-
-        // when - 러닝 셋의 시각이 지났다. 다시 돌리기는 이른 시각부터 집으므로 옆 방의 마감(9분 전)이 돌았으면
-        // 이 방의 셋(10분 전)은 이미 지나간 뒤다 — 정해진 시간을 기다리지 않고 '돌지 않았음'을 본다
-        executeMainDb("""
-                BEGIN;
-                UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '10 minutes'
-                 WHERE target_id = '%d' AND job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH');
-                UPDATE scheduled_jobs SET execute_at = (now() AT TIME ZONE 'Asia/Seoul') - interval '9 minutes'
-                 WHERE target_id = '%d' AND job_type = 'MATCH_CLOSE';
-                COMMIT;
-                """.formatted(room, neighbor));
-        awaitRoomStatus(neighbor, "MATCHED");
-
-        // then
-        awaitRoomStatus(room, "MATCHED");
-    }
-
-    @Test
-    @LegacyEngineOnly
-    @DisplayName("옛 엔진이면 만들 때 건 러닝 예약이 마감 뒤에도 그대로 돌아 시작 · 강제 종료한다 — 방 확정은 쓰지 않는다")
-    void keepsMainRunningJobsOnLegacy() {
-        // given
         long room = openRoom(19);
-
-        // when
-        missJob(room, "MATCH_CLOSE");
-        awaitRoomStatus(room, "MATCHED");
 
         // then
         assertThat(queryMainDb("SELECT job_type FROM scheduled_jobs WHERE target_id = '" + room
-                + "' AND is_sent = false ORDER BY job_type"))
-                .containsExactly("RUNNING_FORCE_FINISH", "RUNNING_READY", "RUNNING_REMINDER", "RUNNING_START");
-        assertThat(roomConfirmedCount(room)).containsExactly("0");
-        missJob(room, "RUNNING_START");
-        awaitRoomStatus(room, "STARTED");
-        missJob(room, "RUNNING_FORCE_FINISH");
-        awaitRoomStatus(room, "CANCELLED");
-    }
-
-    @Test
-    @SessionEngineOnly
-    @DisplayName("세션 엔진이어도 마감이 빠진 방은 메인 강제 종료가 정리한다 — 세션은 그 방을 모른다(D-135)")
-    void forceFinishesRoomWhoseCloseWasMissed() {
-        // given - 마감이 5번 실패해 멈춘 것처럼 다시는 돌지 않게 한다
-        long room = openRoom(18);
-        executeMainDb("UPDATE scheduled_jobs SET failed_attempts = 5 "
-                + "WHERE job_type = 'MATCH_CLOSE' AND target_id = '" + room + "'");
-
-        // when
-        missJob(room, "RUNNING_FORCE_FINISH");
-
-        // then
-        awaitRoomStatus(room, "CANCELLED");
-        assertThat(roomConfirmedCount(room)).containsExactly("0");
+                + "' ORDER BY job_type")).containsExactly("MATCH_CLOSE", "RUNNING_REMINDER");
     }
 
     private long openRoom(int hour) {
@@ -124,10 +56,5 @@ class ScheduledJobRedriveE2eTest extends E2eTestSupport {
     private void awaitRoomStatus(long room, String status) {
         assertThat(awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + room,
                 rows -> rows.equals(List.of(status)))).containsExactly(status);
-    }
-
-    private List<String> roomConfirmedCount(long room) {
-        return queryMainDb("SELECT count(*) FROM outbox_events "
-                + "WHERE topic = 'test.running-room.confirmed' AND aggregate_id = '" + room + "'");
     }
 }

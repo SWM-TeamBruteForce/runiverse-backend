@@ -1,13 +1,12 @@
 package com.runiverse.running_service.unit_test.running.application;
 
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
-import com.runiverse.running_service.application.running.common.BoundaryPoint;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.application.running.port.out.RoutePoint;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
@@ -64,14 +63,14 @@ public class GetRunningSplitResultsHandlerTest {
     // 조기 종료 제재로 매칭 신청이 막히는 기간 — 이 테스트의 주제는 아니다
     private static final Duration COOLDOWN = Duration.ofMinutes(20);
     private static final RunningFinishProperties PROPERTIES =
-            new RunningFinishProperties(0.8, SPLIT_DISTANCE, 100, 60, 3.0, COOLDOWN);
+            new RunningFinishProperties(SPLIT_DISTANCE, COOLDOWN);
 
     // 점 다섯 개짜리 경로. 인덱스로 잘린 구간을 눈으로 확인하려고 위도를 1씩 띄운다
-    private static final List<BoundaryPoint> ROUTE = List.of(
+    private static final List<RoutePoint> ROUTE = List.of(
             boundary(0, 35.0), boundary(10, 36.0), boundary(20, 37.0),
             boundary(30, 38.0), boundary(40, 39.0));
     // 일시정지 뒤 2번 조각. 1번 조각과 섞이면 바로 보이게 위도를 50부터 둔다
-    private static final List<BoundaryPoint> RESUMED_ROUTE = List.of(
+    private static final List<RoutePoint> RESUMED_ROUTE = List.of(
             boundary(50, 50.0), boundary(60, 51.0), boundary(70, 52.0));
 
     @Mock
@@ -98,7 +97,7 @@ public class GetRunningSplitResultsHandlerTest {
                 loadRunningSplitsPort,
                 loadPlayerProfilesPort,
                 generateViewUrlPort,
-                new SessionRoomStartPolicy(() -> RunningEngine.SESSION),
+                new SessionRoomStartPolicy(),
                 PROPERTIES);
     }
 
@@ -426,7 +425,7 @@ public class GetRunningSplitResultsHandlerTest {
                 segmentNumber, startIndex, endIndex);
     }
 
-    private static BoundaryPoint boundary(int distanceMeters, double latitude) {
-        return new BoundaryPoint(distanceMeters, latitude, 127.0, STARTED_AT, 0, 0);
+    private static RoutePoint boundary(int distanceMeters, double latitude) {
+        return new RoutePoint(latitude, 127.0);
     }
 }

@@ -1,8 +1,7 @@
 package com.runiverse.running_service.unit_test.running.application;
 
-import com.runiverse.running_service.application.running.common.BoundaryPoint;
 import com.runiverse.running_service.application.running.common.PolylineDecoder;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +23,7 @@ public class PolylineDecoderTest {
     @DisplayName("인코더가 만든 문자열을 되풀면 원래 좌표가 나온다")
     void 왕복하면_원래_좌표가_나온다() {
         // given -> 10m 간격 경계점을 흉내낸다
-        List<BoundaryPoint> original = List.of(
+        List<RoutePoint> original = List.of(
                 point(0, 35.1795543, 129.0756416),
                 point(10, 35.1796012, 129.0757104),
                 point(20, 35.1796481, 129.0757792),
@@ -47,7 +46,7 @@ public class PolylineDecoderTest {
     @DisplayName("음수 좌표도 왕복한다 -> 부호 비트를 되돌리지 못하면 여기서 깨진다")
     void 음수_좌표도_왕복한다() {
         // given -> 남위·서경
-        List<BoundaryPoint> original = List.of(
+        List<RoutePoint> original = List.of(
                 point(0, -33.8688197, -151.2092955),
                 point(10, -33.8689012, -151.2093644));
 
@@ -65,7 +64,7 @@ public class PolylineDecoderTest {
     @DisplayName("점 하나짜리 경로도 왕복한다")
     void 점_하나도_왕복한다() {
         // given
-        List<BoundaryPoint> original = List.of(point(0, 35.1795543, 129.0756416));
+        List<RoutePoint> original = List.of(point(0, 35.1795543, 129.0756416));
 
         // when
         List<RoutePoint> decoded = PolylineDecoder.decode(PolylineEncoder.encode(original));
@@ -83,7 +82,7 @@ public class PolylineDecoderTest {
     }
 
     // 인코더는 위경도만 쓴다 — 나머지 값은 왕복에 영향을 주지 않는다
-    private BoundaryPoint point(int distanceMeters, double latitude, double longitude) {
-        return new BoundaryPoint(distanceMeters, latitude, longitude, AT, 0, 0);
+    private RoutePoint point(int distanceMeters, double latitude, double longitude) {
+        return new RoutePoint(latitude, longitude);
     }
 }

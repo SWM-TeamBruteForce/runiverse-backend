@@ -14,10 +14,9 @@ cd running-service
 - 로컬 실행은 설정값을 `.env`로 공급한다(spring-dotenv). 테스트는 스프링 컨텍스트를 띄우지 않아 `.env` 없이 돈다 — 대신 JPQL·DB 제약·설정 바인딩·실제 Jackson 설정은 테스트가 통과해도 검증된 게 아니다.
 - 테스트는 Mockito javaagent로 실행된다(build.gradle의 `mockitoAgent`) — 테스트 JVM 옵션 수정 시 주의.
 - 러닝 세션 서버는 별도 저장소다 — [runiverse-running-session-backend](https://github.com/SWM-TeamBruteForce/runiverse-running-session-backend). 메인과 이어지는 E2E는 이 저장소에 있다. `contracts/`(Kafka 계약 · 골든 트랙)는 두 저장소에 같은 복사본이 있다 — 한쪽을 고치면 다른 쪽도 같은 내용으로 고친다.
-- 옛 러닝 엔진 경계 검사: `python3 .claude/skills/spec-check/scripts/check_legacy_engine.py` — 새 파일이 `running-service/legacy-engine.txt`의 클래스를 쓰면 실패한다(CI 관문).
 - 동기 호출 검사: `python3 .claude/skills/spec-check/scripts/check_sync_calls.py` — HTTP 클라이언트를 쓰는 파일이 스크립트의 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 없으면 실패한다(CI 관문).
-- 골든 트랙: 끝내기 계산(옛 엔진)을 고치면 세션 저장소의 같은 클래스도 고친다. `GoldenTrackEquivalenceTest`가 `contracts/golden-tracks/`로 본다 — 기대값은 여기서만 만들고(`GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun`) 세션 저장소에 복사한다.
-- E2E는 `e2e_test/run-e2e.sh` — 배포 이미지(메인은 직접 빌드한 `runiverse-backend:e2e`, 세션은 별도 저장소가 올린 `ghcr.io/swm-teambruteforce/running-session-service:latest` — 고치는 중인 세션은 `E2E_SESSION_IMAGE`로 바꾼다)를 Docker로 띄워 경로 프록시(8000)를 거쳐 돌린다. 기본은 앱 한 대라 `MultiInstanceE2eTest`가 건너뛴다 — `E2E_MULTI_INSTANCE=true bash e2e_test/run-e2e.sh`면 두 번째 인스턴스(메인 8081 · 세션 8091, `JPA_DDL=none`)를 함께 띄워 돌린다. 러닝 세션 분리 인프라(러닝 DB · 세션 Redis · Kafka · Debezium)도 기본으로 떠 메인 → 세션 방 확정을 E2E가 본다(엔진 스위치를 `SESSION`으로 켠다 — `e2e_test/sql/main-cdc.sql`) — 개발할 때도 이 compose를 쓴다. `E2E_ENGINE=LEGACY`면 지금 운영 모양(세션 앱 · 러닝 DB · 세션 Redis 없음, 러닝 WS도 메인, 메인 커넥터만, 스위치 `LEGACY`)으로 돈다 — 한 구성에서만 도는 테스트는 `@SessionEngineOnly` · `@LegacyEngineOnly`, CI는 두 구성 모두 돌린다(D-133).
+- 골든 트랙: 끝내기 계산은 세션 저장소에만 있다(옛 엔진은 M8에 지웠다, D-140). `contracts/golden-tracks/`의 기대값은 세션 저장소가 정한다 — 바뀌면 여기 복사본도 같은 내용으로 고친다.
+- E2E는 `e2e_test/run-e2e.sh` — 배포 이미지(메인은 직접 빌드한 `runiverse-backend:e2e`, 세션은 별도 저장소가 올린 `ghcr.io/swm-teambruteforce/running-session-service:latest` — 고치는 중인 세션은 `E2E_SESSION_IMAGE`로 바꾼다)를 Docker로 띄워 경로 프록시(8000)를 거쳐 돌린다. 기본은 앱 한 대라 `MultiInstanceE2eTest`가 건너뛴다 — `E2E_MULTI_INSTANCE=true bash e2e_test/run-e2e.sh`면 두 번째 인스턴스(메인 8081 · 세션 8091, `JPA_DDL=none`)를 함께 띄워 돌린다. 러닝 세션 분리 인프라(러닝 DB · 세션 Redis · Kafka · Debezium)도 기본으로 떠 메인 → 세션 방 확정을 E2E가 본다 — 개발할 때도 이 compose를 쓴다. 러닝(WS · 끝내기)은 세션만 한다 — 옛 엔진과 E2E의 `LEGACY` 구성은 M8에 지웠다(D-140).
 
 ## 문서 인덱스 — 구현 전 반드시 해당 문서를 읽을 것
 

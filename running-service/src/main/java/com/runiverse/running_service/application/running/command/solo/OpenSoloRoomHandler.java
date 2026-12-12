@@ -60,7 +60,7 @@ public class OpenSoloRoomHandler implements OpenSoloRoomUsecase {
         RunningRoom room = createRunningRoomPort.create(
                 RunningRoom.openSolo(userId, playerId, avgPace.secondsPerKm(), null, startAt));
         // 5. 혼자 달리기는 모집이 없어 만드는 순간이 곧 확정이다 — 같은 트랜잭션에 아웃박스를 쓴다
-        roomConfirmedPublisher.publishIfSession(room);
+        roomConfirmedPublisher.publish(room);
         return new OpenSoloRoomResult(
                 room.getRunningRoomId().orElseThrow().value(), startAt);
     }

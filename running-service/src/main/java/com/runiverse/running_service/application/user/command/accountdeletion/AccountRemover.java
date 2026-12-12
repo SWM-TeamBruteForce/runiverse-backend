@@ -16,7 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
-// 계정을 지우는 마지막 단계 — 옛 엔진 탈퇴(12-4 한 번에)와 세션 엔진 탈퇴(정리 완료 14-6 뒤)가 함께 쓴다.
+// 계정을 지우는 마지막 단계 — 세션의 탈퇴 정리 완료(14-6)를 받은 뒤 부른다.
 // 러닝 정리는 끝났다고 보고 부른다. 부르는 트랜잭션 안에서 돌고, 사용자는 부르는 쪽이 잠갔다
 @Component
 @RequiredArgsConstructor

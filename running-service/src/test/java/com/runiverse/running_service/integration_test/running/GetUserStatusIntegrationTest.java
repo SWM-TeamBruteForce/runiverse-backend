@@ -1,6 +1,5 @@
 package com.runiverse.running_service.integration_test.running;
 
-import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
@@ -8,21 +7,8 @@ import com.runiverse.running_service.application.match.common.InviteProperties;
 import com.runiverse.running_service.application.match.common.InviteStartPolicy;
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.match.common.RecruitmentClosePolicy;
-import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
-import com.runiverse.running_service.application.running.command.finish.FinishRunningHandler;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningFinishJudge;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningLocationCommand;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningLocationHandler;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomCommand;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomHandler;
-import com.runiverse.running_service.application.running.command.start.StartRunningCommand;
-import com.runiverse.running_service.application.running.command.start.StartRunningHandler;
-import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
-import com.runiverse.running_service.application.running.common.RunningFinishProperties;
-import com.runiverse.running_service.application.running.common.RunningFinisher;
-import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
-import com.runiverse.running_service.application.running.common.RunningFinishSteps;
-import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.running.query.status.GetUserStatusHandler;
 import com.runiverse.running_service.application.running.query.status.GetUserStatusQuery;
 import com.runiverse.running_service.application.running.query.status.GetUserStatusResult;
@@ -31,13 +17,14 @@ import com.runiverse.running_service.application.user.command.onboarding.Complet
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingHandler;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
+import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
-import com.runiverse.running_service.infrastructure.metrics.running.RunningMetricAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,11 +34,9 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static com.runiverse.running_service.support.TrackFilterFixtures.DEFAULT_PROPERTIES;
 import static java.time.temporal.ChronoUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -67,7 +52,6 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
     private static final int AVG_PACE = 330;
     private static final BigDecimal WEIGHT = new BigDecimal("70.0");
     private static final int TARGET_DISTANCE = 5_000;
-    private static final double METERS_PER_DEGREE = Math.toRadians(1) * 6_371_008.8;
 
     // 운영 설정과 같은 값
     private static final Duration CLOSE_OFFSET = Duration.ofMinutes(10);
@@ -77,15 +61,10 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
             LocalTime.of(18, 0), LocalTime.of(22, 0), Duration.ofMinutes(60), List.of(3_000, 5_000, 10_000));
     private static final InviteProperties INVITE_PROPERTIES = new InviteProperties(
             Duration.ofMinutes(10), Duration.ofMinutes(1), 1_000, 42_195, 5);
-    private static final RunningFinishProperties FINISH_PROPERTIES = new RunningFinishProperties(
-            0.8, 10, 100, 60, 3.0, COOLDOWN);
 
     private SignUpHandler signUpHandler;
     private CompleteOnboardingHandler completeOnboardingHandler;
     private OpenSoloRoomHandler openSoloRoomHandler;
-    private StartRunningHandler startRunningHandler;
-    private UpdateRunningLocationHandler updateRunningLocationHandler;
-    private FinishRunningHandler finishRunningHandler;
     private InMemoryMatchCooldownStore matchCooldownStore;
     private GetUserStatusHandler handler;
 
@@ -103,60 +82,16 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
                 onboardingStore,  // LoadUserAvgPacePort
                 runningStore,     // CreateRunningPlayerPort
                 runningStore,     // CreateRunningRoomPort
-                RoomConfirmedPublishers.legacy(),
+                RoomConfirmedPublishers.discarding(),
                 anyUser -> false   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
         );
-        startRunningHandler = new StartRunningHandler(
-                runningStore,     // LockRunningPlayerPort
-                runningStore,     // LockRunningRoomPort
-                runningStore,     // UpdateRunningRoomPort
-                runningStore      // UpdateRunningPlayerPort
-        );
-        RunningFinisher runningFinisher = new RunningFinisher(
-                finishLeaseStore, // FinishLeasePort
-                new RunningFinishSteps(
-                        runningStore, // LockRunningRoomPort
-                        runningStore, // LockRunningPlayerPort
-                        runningTrackStore, // LoadRunningTrackPort
-                        onboardingStore, // LoadUserWeightPort
-                        runningRecordStore, // CreateRunningRecordPort
-                        runningStore, // UpdateRunningPlayerPort
-                        runningTrackStore, // DeleteRunningTrackPort
-                        runningStore, // ExistsRunningPlayerPort
-                        runningStore, // UpdateRunningRoomPort
-                        (userId, cooldown) -> { }, // StartMatchCooldownPort
-                        runningRecordStore, // ExistsRunningRecordPort
-                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
-                        new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
-                        newRunningComboArchiver(), // RunningComboArchiver
-                        runningComboStore, // MarkRunningComboFinishedPort
-                        event -> { }, // ApplicationEventPublisher
-                        FINISH_PROPERTIES, // RunningFinishProperties
-                        DEFAULT_PROPERTIES, // TrackFilterProperties
-                        new RunningMetricAdapter(new SimpleMeterRegistry())), // RecordRunningMetricPort
-                gpsTrackUploader, // SaveGpsTrackPort
-                weatherProvider, // LoadWeatherPort
-                FINISH_PROPERTIES, // RunningFinishProperties
-                new RunningMetricAdapter(new SimpleMeterRegistry()));
-        updateRunningLocationHandler = new UpdateRunningLocationHandler(
-                runningTrackStore,        // AppendRunningTrackPort
-                runningDistanceStore,     // LoadRunningDistancePort
-                runningDistanceStore,     // SaveRunningDistancePort
-                liveRunningStatusStore,   // ChangeLiveRunningStatusPort
-                liveRunningStatusStore,   // LoadLiveRunningStatusPort
-                runningProgressPublisher, // PublishRunningProgressPort
-                newUpdateRunningComboJudge(),
-                new UpdateRunningFinishJudge(runningFinisher),
-                DEFAULT_PROPERTIES
-        );
-        finishRunningHandler = new FinishRunningHandler(runningFinisher);
         matchCooldownStore = new InMemoryMatchCooldownStore();
         handler = new GetUserStatusHandler(
                 runningStore,        // LoadUserStatusPort
                 matchCooldownStore,  // MatchCooldownPort
                 new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(
                         INVITE_PROPERTIES, MATCH_PROPERTIES)),   // 모집 마감 계산
-                new SessionRoomStartPolicy(new FakeRunningEngineSwitch())   // 옛 엔진
+                new SessionRoomStartPolicy()
         );
     }
 
@@ -179,8 +114,8 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("솔로 방을 열면 READY이고 목표 거리는 비어 있다")
-    void soloRoomIsReadyWithoutTarget() {
+    @DisplayName("솔로 방은 여는 순간이 시작이라 RUNNING이고 목표 거리는 비어 있다")
+    void soloRoomIsRunningWithoutTarget() {
         // given
         UUID userId = onboardedUser(EMAIL, NICKNAME);
 
@@ -188,9 +123,10 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
         Long runningRoomId = openSoloRoomHandler.handle(
                 new OpenSoloRoomCommand(userId)).runningRoomId();
 
-        // then -> 솔로는 모집 없이 확정된 채로 태어난다
+        // then -> 솔로는 모집 없이 확정(MATCHED)된 채로 태어나고 시작 시각이 지금이다.
+        //         세션이 맡은 방은 메인에서 STARTED가 되지 않아 시각으로 시작을 본다
         GetUserStatusResult result = statusOf(userId);
-        assertThat(result.status()).isEqualTo(UserRunningStatus.READY);
+        assertThat(result.status()).isEqualTo(UserRunningStatus.RUNNING);
         assertThat(result.type()).isEqualTo(RunningRoomType.SOLO);
         assertThat(result.runningRoomId()).isEqualTo(runningRoomId);
         assertThat(result.scheduledStartAt())
@@ -200,28 +136,51 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("러닝을 시작하면 RUNNING, 끝내면 다시 IDLE이다")
-    void followsRunningLifecycle() {
-        // given
+    @DisplayName("세션 결과가 반영되면 다시 IDLE이다")
+    void becomesIdleAfterSessionResult() {
+        // given -> 솔로 방을 열어 뛰는 중이다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
         Long runningRoomId = openSoloRoomHandler.handle(
                 new OpenSoloRoomCommand(userId)).runningRoomId();
-
-        // when
-        startRunningHandler.handle(new StartRunningCommand(userId, runningRoomId));
-
-        // then
         assertThat(statusOf(userId).status()).isEqualTo(UserRunningStatus.RUNNING);
-        assertThat(statusOf(userId).runningRoomId()).isEqualTo(runningRoomId);
 
-        // when
-        runFor(userId, runningRoomId);
-        finishRunningHandler.handle(new FinishRunningCommand(runningRoomId, userId, false));
+        // when -> 세션이 완주 결과를 보내 자리가 풀리고 방이 닫혔다
+        applySessionResult(runningRoomId, userId, RunningPlayerStatus.COMPLETED,
+                northwardRecord(runningRoomId, userId, LocalDateTime.now().minusMinutes(5), 10),
+                RunningRoomStatus.FINISHED);
 
         // then
         GetUserStatusResult finished = statusOf(userId);
         assertThat(finished.status()).isEqualTo(UserRunningStatus.IDLE);
         assertThat(finished.runningRoomId()).isNull();
+    }
+
+    @Test
+    @DisplayName("확정된 매칭 방은 시작 시각 전이면 READY다")
+    void confirmedRoomBeforeStartIsReady() {
+        // given -> 모집이 마감돼 MATCHED로 확정됐고 시작은 5분 뒤다
+        UUID userId = onboardedUser(EMAIL, NICKNAME);
+        Long runningRoomId = matchingRoom(userId, LocalDateTime.now().plusMinutes(5));
+        confirm(runningRoomId);
+
+        // when & then
+        assertThat(statusOf(userId).status()).isEqualTo(UserRunningStatus.READY);
+    }
+
+    @Test
+    @DisplayName("확정된 매칭 방은 시작 시각이 지나면 결과가 오기 전까지 RUNNING이다")
+    void confirmedRoomAfterStartIsRunning() {
+        // given -> 시작 시각이 1분 지났다. 세션이 맡은 방이라 메인 방은 MATCHED, 참가자는 JOINED 그대로다
+        UUID userId = onboardedUser(EMAIL, NICKNAME);
+        Long runningRoomId = matchingRoom(userId, LocalDateTime.now().minusMinutes(1));
+        confirm(runningRoomId);
+
+        // when
+        GetUserStatusResult result = statusOf(userId);
+
+        // then
+        assertThat(result.status()).isEqualTo(UserRunningStatus.RUNNING);
+        assertThat(result.runningRoomId()).isEqualTo(runningRoomId);
     }
 
     @Test
@@ -280,7 +239,7 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
 
         // when & then
         assertThat(statusOf(userId).status()).isEqualTo(UserRunningStatus.IDLE);
-        assertThat(statusOf(otherUserId).status()).isEqualTo(UserRunningStatus.READY);
+        assertThat(statusOf(otherUserId).status()).isEqualTo(UserRunningStatus.RUNNING);
     }
 
     private GetUserStatusResult statusOf(UUID userId) {
@@ -306,15 +265,9 @@ public class GetUserStatusIntegrationTest extends IntegrationTestSupport {
         return room.getRunningRoomId().orElseThrow().value();
     }
 
-    // 기록이 남을 만큼(100m·60초 이상) 북쪽으로 초당 2.5m씩 달린 좌표를 밀어 넣는다
-    private void runFor(UUID userId, Long runningRoomId) {
-        LocalDateTime trackStart = LocalDateTime.now().minusSeconds(400);
-        List<TrackPoint> points = new ArrayList<>(400);
-        for (int i = 0; i < 400; i++) {
-            points.add(new TrackPoint(i, 37.5 + i * 2.5 / METERS_PER_DEGREE, 127.0,
-                    null, 5.0, null, null, 168, null, trackStart.plusSeconds(i), 0));
-        }
-        updateRunningLocationHandler.handle(
-                new UpdateRunningLocationCommand(userId, runningRoomId, null, points));
+    // 모집 마감이 방을 확정(MATCHED)한 모양 — 확정 때 세션에 넘어간다
+    private void confirm(Long runningRoomId) {
+        LocalDateTime now = LocalDateTime.now();
+        runningStore.closeIfOpen(new RunningRoomId(runningRoomId), RunningRoomStatus.MATCHED, null, now);
     }
 }

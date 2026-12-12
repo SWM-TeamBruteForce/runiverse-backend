@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -426,49 +427,21 @@ class MatchRoomAssignerTest {
     }
 
     @Test
-    @DisplayName("방을 새로 열면 시작 통지도 함께 예약한다")
-    void schedulesRunningReadyForNewRoom() {
-        // given -> 이 예약이 없으면 클라가 발사 기준을 못 받아 기기 시각에만 의존한다
+    @DisplayName("방을 새로 열면 마감 · 리마인더만 예약한다 — 시작 통지 · 강제 종료는 세션이 방 확정을 받을 때 건다")
+    void schedulesOnlyCloseAndReminderForNewRoom() {
+        // given
         givenCandidates();
         given(createMatchRoomPort.create(any())).willReturn(savedRoom(NEW_ROOM_ID));
 
         // when
         assign();
 
-        // then -> 정각이 아니라 리드타임만큼 앞이다. 정각에 보내면 클라 발사와 겹쳐 늘 늦는다
+        // then
         verify(scheduleJobPort).schedule(
-                ScheduledJobType.RUNNING_READY, NEW_ROOM_ID, START_AT.minus(READY_OFFSET));
-    }
-
-    @Test
-    @DisplayName("방을 새로 열면 정각 시작도 함께 예약한다")
-    void schedulesRunningStartForNewRoom() {
-        // given -> 이 예약이 없으면 아무도 채널에 붙지 않은 방이 확정 상태에 갇힌다
-        givenCandidates();
-        given(createMatchRoomPort.create(any())).willReturn(savedRoom(NEW_ROOM_ID));
-
-        // when
-        assign();
-
-        // then -> 오프셋 없는 start_at 정각이다. 시작 통지와 달리 앞당기지 않는다
+                ScheduledJobType.MATCH_CLOSE, NEW_ROOM_ID, START_AT.minus(CLOSE_OFFSET));
         verify(scheduleJobPort).schedule(
-                ScheduledJobType.RUNNING_START, NEW_ROOM_ID, START_AT);
-    }
-
-    @Test
-    @DisplayName("방을 새로 열면 강제 종료도 함께 예약한다")
-    void schedulesForceFinishForNewRoom() {
-        // given -> 이 예약이 없으면 종료 메시지가 오지 않은 방이 영영 열린 채로 남는다
-        givenCandidates();
-        given(createMatchRoomPort.create(any())).willReturn(savedRoom(NEW_ROOM_ID));
-
-        // when
-        assign();
-
-        // then -> 마감·통지와 달리 유일하게 start_at 뒤다
-        verify(scheduleJobPort).schedule(
-                ScheduledJobType.RUNNING_FORCE_FINISH, NEW_ROOM_ID,
-                START_AT.plus(FORCE_FINISH_OFFSET));
+                ScheduledJobType.RUNNING_REMINDER, NEW_ROOM_ID, START_AT.minus(REMINDER_OFFSET));
+        verifyNoMoreInteractions(scheduleJobPort);
     }
 
     @Test

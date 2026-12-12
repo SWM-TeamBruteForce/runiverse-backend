@@ -53,6 +53,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
@@ -229,8 +230,8 @@ class OpenInviteRoomHandlerTest {
     }
 
     @Test
-    @DisplayName("예약 다섯 가지를 걸고 마감만 초대 오프셋을 쓴다")
-    void schedulesFiveJobsWithInviteCloseOffset() {
+    @DisplayName("마감 · 리마인더 예약 두 가지만 걸고 마감은 초대 오프셋을 쓴다")
+    void schedulesCloseAndReminderWithInviteCloseOffset() {
         // given
         LocalDateTime startAt = START;
         givenOpenable(startAt);
@@ -238,13 +239,10 @@ class OpenInviteRoomHandlerTest {
         // when
         handler.handle(commandAt(userId, startAt));
 
-        // then -> 마감은 시작 1분 전, 리마인더·통지·시작·강제 종료는 매칭과 같은 시점이다
+        // then -> 마감은 시작 1분 전, 리마인더는 매칭과 같은 시점이다. 시작 통지 · 강제 종료는 세션이 방 확정을 받을 때 건다
         verify(scheduleJobPort).schedule(ScheduledJobType.MATCH_CLOSE, ROOM_ID, startAt.minus(CLOSE_OFFSET));
         verify(scheduleJobPort).schedule(ScheduledJobType.RUNNING_REMINDER, ROOM_ID, startAt.minus(REMINDER_OFFSET));
-        verify(scheduleJobPort).schedule(ScheduledJobType.RUNNING_READY, ROOM_ID, startAt.minus(READY_OFFSET));
-        verify(scheduleJobPort).schedule(ScheduledJobType.RUNNING_START, ROOM_ID, startAt);
-        verify(scheduleJobPort).schedule(
-                ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, startAt.plus(FORCE_FINISH_OFFSET));
+        verifyNoMoreInteractions(scheduleJobPort);
     }
 
     @Test

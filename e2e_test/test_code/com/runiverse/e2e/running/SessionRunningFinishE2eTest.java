@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -29,15 +28,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 // 목표 도달 자동 종료, 결과 이벤트(14-3)의 메인 반영 · 대조 수(D-131), 결과를 나르는 러닝 DB 커넥터의
 // heartbeat 나이(D-134)도 여기서 본다. 콤보 보관(14-4)과 그 대조 수는 SessionRunningComboE2eTest가 본다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 끝내기 E2E 테스트")
 class SessionRunningFinishE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(9);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(9);
     // 결과 반영 테스트 — 시작 시각은 18 ~ 22시만 열려 있어 날짜를 하나 더 쓴다
-    private static final LocalDate RESULT_SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(10);
+    private static final LocalDate RESULT_SLOT_DATE = RUN_DATE.plusDays(10);
     private static final int DISTANCE = 3000;
     private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(20);
     private static final String HEARTBEAT_AGE = "runiverse_cdc_heartbeat_age_seconds";

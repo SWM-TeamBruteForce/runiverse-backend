@@ -35,7 +35,7 @@ public class MatchEventListener implements MessageListener {
         }
         broadcastMatchEventUsecase.handle(new BroadcastMatchEventCommand(
                 new MatchStreamEvent(payload.type(), payload.runningRoomId(),
-                        payload.room(), payload.ready(), null,
+                        payload.room(), null,
                         payload.chat(),
                         payload.excludedUserId() == null ? null : new UserId(payload.excludedUserId()))));
     }

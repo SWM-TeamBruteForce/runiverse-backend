@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Parameter Store 값을 쿠버네티스 Secret으로 넣는다 — 값은 화면에 찍지 않는다. 값을 바꾸면 다시 돌리고 파드를 재시작한다.
 # 사용: ./secrets.sh main-api
-#   main-api         /runiverse/deploy 전부 + Kafka CA(세션 파드도 쓴다)
+#   main-api         /runiverse/deploy 전부 + Kafka CA(세션 · AI 파드도 쓴다)
+#   ai-server        /runiverse/deploy-ai의 AI 서버 값 (Debezium 계정 비밀번호는 빼고 — Connect 서버만 쓴다)
 set -Eeuo pipefail
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}" AWS_PAGER=""
 NS=runiverse
@@ -36,8 +37,12 @@ case "${1:-}" in
     ca="$(aws ssm get-parameter --name /runiverse/files/deploy/kafka-ca.crt --with-decryption --query Parameter.Value --output text)"
     python3 -c 'import json, sys; print(json.dumps({"kafka-ca.crt": sys.stdin.read()}))' <<<"$ca" | apply_secret kafka-ca
     ;;
+  ai-server)
+    params /runiverse/deploy-ai KAFKA_BOOTSTRAP_SERVERS KAFKA_PASSWORD AI_BUCKET_NAME DB_HOST DB_PASSWORD \
+      | apply_secret ai-server
+    ;;
   *)
-    echo "사용: $0 main-api" >&2
+    echo "사용: $0 main-api | ai-server" >&2
     exit 1
     ;;
 esac

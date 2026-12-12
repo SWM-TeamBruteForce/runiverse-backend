@@ -4,7 +4,6 @@ import com.runiverse.running_service.application.common.port.out.LoadPlayerProfi
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
 import com.runiverse.running_service.application.match.common.InviteProperties;
 import com.runiverse.running_service.application.match.common.MatchProperties;
-import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.application.running.port.out.LoadUserWeightPort;
 import com.runiverse.running_service.application.running.port.out.PublishRoomConfirmedPort;
 import com.runiverse.running_service.application.running.port.out.RoomConfirmed;
@@ -27,13 +26,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 // 방이 확정되는 트랜잭션(모집 마감 · 혼자 달리기 방 생성)에서 세션에 넘길 내용을 모아 아웃박스에 쓴다.
-// 엔진 스위치가 SESSION일 때만 쓴다(D-102) — LEGACY면 세션이 나중에 켜져도 쌓인 확정을 소비할 일이 없다
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class RoomConfirmedPublisher {
 
-    private final LoadRunningEnginePort loadRunningEnginePort;
     private final LoadUserWeightPort loadUserWeightPort;
     private final LoadPlayerProfilesPort loadPlayerProfilesPort;
     private final PublishRoomConfirmedPort publishRoomConfirmedPort;
@@ -41,15 +38,7 @@ public class RoomConfirmedPublisher {
     private final InviteProperties inviteProperties;
     private final RunningFinishProperties runningFinishProperties;
 
-    // 방은 저장이 끝나 번호가 있는 상태로 받는다
-    public void publishIfSession(RunningRoom room) {
-        if (loadRunningEnginePort.load().isSession()) {
-            publish(room);
-        }
-    }
-
-    // 스위치를 이미 본 쪽이 부른다 — 모집 마감은 같은 값으로 예약까지 가르므로 다시 읽지 않는다(D-99).
-    // 썼으면 true — 못 쓴 방은 세션이 모르므로 부르는 쪽이 메인 예약을 남긴다(D-135)
+    // 방은 저장이 끝나 번호가 있는 상태로 받는다. 썼으면 true
     public boolean publish(RunningRoom room) {
         RunningRoomId roomId = room.getRunningRoomId().orElseThrow();
         List<RoomConfirmed.Player> players = players(roomId, room);

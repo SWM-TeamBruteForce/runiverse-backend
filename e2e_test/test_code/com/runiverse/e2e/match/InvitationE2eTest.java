@@ -185,14 +185,10 @@ class InvitationE2eTest extends E2eTestSupport {
         assertThat(soloInvite.status()).isEqualTo(409);
         assertThat(soloInvite.text("code")).isEqualTo("INVITEE_RUNNING");
         assertThat(soloInvite.text("message")).isEqualTo("지금 러닝 중인 친구입니다.");
-        // 세션 엔진에선 솔로 방이 열리자마자 확정이라 메인에서 나갈 수 없다. 옛 엔진은 메인이 나가기를 받는다
+        // 솔로 방은 열리자마자 확정이라 메인에서 나갈 수 없다 — 세션이 맡는다
         Response soloLeave = post("/match-rooms/leave", null, solo.accessToken());
-        if (isSessionEngine()) {
-            assertThat(soloLeave.status()).isEqualTo(409);
-            assertThat(soloLeave.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
-        } else {
-            assertThat(soloLeave.status()).isEqualTo(204);
-        }
+        assertThat(soloLeave.status()).isEqualTo(409);
+        assertThat(soloLeave.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
 
         // 2. 초대받은 뒤 자기 방을 열었다 — 수락이 막히고 초대는 대기로 남는다
         openRoom(later);

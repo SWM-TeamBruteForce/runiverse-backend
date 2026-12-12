@@ -135,22 +135,6 @@ public class RunningRoom {
         return room;
     }
 
-    public void start() {
-        this.status = status.transitionTo(RunningRoomStatus.STARTED);
-    }
-
-    // 종료 — 상태와 닫힌 시각이 한 번에 확정된다(둘이 갈라지면 조회가 거짓말을 한다)
-    public void finish(LocalDateTime closeAt) {
-        this.status = status.transitionTo(RunningRoomStatus.FINISHED);
-        this.closeAt = closeAt;
-    }
-
-    public void cancel(LocalDateTime closeAt) {
-        this.status = status.transitionTo(RunningRoomStatus.CANCELLED);
-        this.closeAt = closeAt;
-        expirePendingInvitations();
-    }
-
     // 참가자 페이스는 다른 애그리거트라 application이 읽어 넘긴다
     public void recalculateAvgPace(List<Pace> paces) {
         if (paces.isEmpty()) {
@@ -198,19 +182,6 @@ public class RunningRoom {
         expirePendingInvitations();
     }
 
-    // 나갔던 사람이 돌아옴 — 러닝 중에도 가능해서 join()의 모집 조건을 타지 않는다
-    public void rejoin(UserId userId) {
-        if (status.isTerminal()) {
-            throw new RoomNotJoinableException();   // 끝났거나 취소된 방엔 돌아올 수 없다
-        }
-        RoomSession session = session(userId);
-        if (session.isConnected()) {
-            throw new AlreadyRoomPlayerException();
-        }
-        this.playerCount = playerCount.join();   // 그새 자리가 찼으면 RoomIsFullException
-        session.rejoin();
-    }
-
     public void leave(UserId userId, LocalDateTime leftAt) {
         RoomSession session = session(userId);                    // 1. 이 방 참가자인가
         if (!session.isConnected()) {
@@ -232,12 +203,6 @@ public class RunningRoom {
         if (invitationStatusOf(userId).orElse(null) == RoomInvitationStatus.ACCEPTED) {
             changeInvitationStatus(userId, RoomInvitationStatus.LEFT);
         }
-    }
-
-    // 완주로 자리를 비운다 — 인원도 방 상태도 건드리지 않는다.
-    // leave()를 쓰면 마지막 완주자가 인원을 0으로 만들어 방이 CANCELLED가 된다
-    public void finishSession(UserId userId) {
-        session(userId).finish();
     }
 
     // 초대 — 한 명씩 보낸다. 못 보내는 경우는 건너뛰지 않고 막는다.

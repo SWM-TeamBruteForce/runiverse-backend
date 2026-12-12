@@ -1,7 +1,6 @@
 package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // 메인 아웃박스 → Debezium → Kafka → 세션 구독 → 러닝 DB 한 바퀴(M2).
 // run-e2e.sh가 엔진 스위치를 SESSION으로 켜고 커넥터가 RUNNING인 것까지 확인한 뒤 돈다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 방 확정 · 사용자 변경 CDC E2E 테스트")
 class RoomConfirmedCdcE2eTest extends E2eTestSupport {
 

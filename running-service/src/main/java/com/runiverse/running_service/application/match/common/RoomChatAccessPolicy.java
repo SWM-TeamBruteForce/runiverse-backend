@@ -36,8 +36,7 @@ public class RoomChatAccessPolicy {
         return status;
     }
 
-    // 확정 후 대기는 시작 시각 전까지다 — 세션 엔진이면 메인 사본이 STARTED를 몰라 MATCHED로 남으므로 시각으로 닫는다.
-    // 옛 엔진도 그 시각에 STARTED로 넘어가 결과가 같다
+    // 확정 후 대기는 시작 시각 전까지다 — 메인 사본은 STARTED를 몰라 MATCHED로 남으므로 시각으로 닫는다
     private static boolean isOpen(UserStatusRow status, LocalDateTime now) {
         return switch (status.roomStatus()) {
             case MATCHING -> true;

@@ -16,27 +16,6 @@ export E2E_SESSION_IMAGE="${E2E_SESSION_IMAGE:-ghcr.io/swm-teambruteforce/runnin
 # 경로 프록시(8000)로 들어간다 — 운영처럼 길을 나누는 앞단을 거쳐도 기존 E2E가 그대로 통과해야 한다(M1)
 export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:8000/api/v1}"
 export E2E_APP_CONTAINER="${E2E_APP_CONTAINER:-runiverse-e2e-app}"
-# 구성 — SESSION(기본)은 두 앱 · 러닝 DB · 세션 Redis · 두 커넥터에 엔진 스위치 SESSION,
-# LEGACY는 지금 운영 모양(세션 앱 없음 · 러닝 WS도 메인 · 메인 커넥터만 · 결과 · 정리 완료 구독 꺼짐)에 스위치 LEGACY.
-# 테스트도 이 값을 읽어 한 구성에서만 도는 것을 고른다(@SessionEngineOnly · @LegacyEngineOnly)
-export E2E_ENGINE="${E2E_ENGINE:-SESSION}"
-case "${E2E_ENGINE}" in
-  SESSION)
-    # 비우면 compose up이 기본 서비스를 모두 띄운다
-    readonly SERVICES=()
-    export E2E_CONNECTORS="main-outbox running-outbox"
-    export E2E_MAIN_SESSION_LISTENERS="true"
-    ;;
-  LEGACY)
-    readonly SERVICES=(postgres redis localstack kafka kafka-init connect app proxy-legacy)
-    export E2E_CONNECTORS="main-outbox"
-    export E2E_MAIN_SESSION_LISTENERS="false"
-    ;;
-  *)
-    echo "E2E_ENGINE은 SESSION 또는 LEGACY입니다. (${E2E_ENGINE})" >&2
-    exit 2
-    ;;
-esac
 # true면 두 번째 인스턴스(8081)를 띄워 MultiInstanceE2eTest까지 돌린다 — 기본은 한 대
 readonly MULTI_INSTANCE="${E2E_MULTI_INSTANCE:-false}"
 readonly SECOND_BASE_URL="http://localhost:8081/api/v1"
@@ -71,7 +50,7 @@ wait_for_app() {
 # 커넥터는 등록 뒤 비동기로 뜬다 — 슬롯이 생기기 전에 쓴 아웃박스 행은 읽지 않으므로(snapshot no_data) 둘 다 RUNNING일 때까지 기다린다
 wait_for_connectors() {
   local name state
-  for name in ${E2E_CONNECTORS}; do
+  for name in main-outbox running-outbox; do
     name="e2e-${name}"
     for _ in $(seq 1 "${STARTUP_RETRIES}"); do
       state="$(compose exec -T connect curl --silent "http://localhost:8083/connectors/${name}/status" \
@@ -97,7 +76,7 @@ cleanup() {
     echo "===== 실패 — 앱 로그 (마지막 200줄) =====" >&2
     compose logs --tail 200 app >&2 || true
     echo "===== 실패 — 세션 로그 (마지막 100줄) =====" >&2
-    compose logs --tail 100 session proxy proxy-legacy >&2 || true
+    compose logs --tail 100 session proxy >&2 || true
     echo "===== 실패 — Kafka Connect 로그 (마지막 100줄) =====" >&2
     compose logs --tail 100 connect >&2 || true
     if [ "${MULTI_INSTANCE}" = "true" ]; then
@@ -107,23 +86,21 @@ cleanup() {
       compose --profile multi logs --tail 100 session2 >&2 || true
     fi
   fi
-  compose --profile multi --profile cdc --profile legacy down --volumes --remove-orphans >/dev/null 2>&1 || true
+  compose --profile multi --profile cdc down --volumes --remove-orphans >/dev/null 2>&1 || true
   # 정리 결과가 아니라 원래 실패 원인의 종료 코드를 돌려줘야 CI가 빨간불이 된다
   exit "${status}"
 }
 trap cleanup EXIT
-echo "===== E2E 스택 기동 (${E2E_ENGINE} · ${E2E_IMAGE}) ====="
+echo "===== E2E 스택 기동 (${E2E_IMAGE}) ====="
 # 로컬에 남은 옛 latest로 돌지 않게 먼저 받는다
-if [ "${E2E_ENGINE}" = "SESSION" ] && [[ "${E2E_SESSION_IMAGE}" == ghcr.io/* ]]; then
+if [[ "${E2E_SESSION_IMAGE}" == ghcr.io/* ]]; then
   docker pull --quiet "${E2E_SESSION_IMAGE}"
 fi
 # --wait: postgres·redis의 healthcheck가 통과할 때까지 블로킹한다
-compose up --detach --wait "${SERVICES[@]}"
+compose up --detach --wait
 # 앱 이미지(temurin jre)에 curl이 있다고 보장할 수 없어 준비 확인은 호스트에서 한다
 wait_for_app "${E2E_BASE_URL}" "${E2E_APP_CONTAINER}"
-if [ "${E2E_ENGINE}" = "SESSION" ]; then
-  wait_for_app "${SESSION_BASE_URL}" "runiverse-e2e-session"
-fi
+wait_for_app "${SESSION_BASE_URL}" "runiverse-e2e-session"
 # 두 번째 인스턴스는 첫 인스턴스가 스키마를 만든 뒤에 띄운다 — 기동 때 예약 복구가 테이블을 읽는다
 if [ "${MULTI_INSTANCE}" = "true" ]; then
   echo "===== 두 번째 인스턴스 기동 ====="
@@ -131,21 +108,19 @@ if [ "${MULTI_INSTANCE}" = "true" ]; then
   wait_for_app "${SECOND_BASE_URL}" "runiverse-e2e-app2"
   export E2E_SECOND_BASE_URL="${SECOND_BASE_URL}"
   # 두 번째 세션도 첫 세션이 표를 만든 뒤에 띄운다
-  if [ "${E2E_ENGINE}" = "SESSION" ]; then
-    compose --profile multi up --detach --no-deps session2
-    wait_for_app "${SECOND_SESSION_BASE_URL}" "runiverse-e2e-session2"
-    export E2E_SECOND_SESSION_DIRECT_URL="${SECOND_SESSION_BASE_URL}"
-  fi
+  compose --profile multi up --detach --no-deps session2
+  wait_for_app "${SECOND_SESSION_BASE_URL}" "runiverse-e2e-session2"
+  export E2E_SECOND_SESSION_DIRECT_URL="${SECOND_SESSION_BASE_URL}"
 fi
 # 운영처럼 앱 버전 행은 SQL로 넣는다 — 테이블은 앱이 기동하며 만든다.
 # 실패를 삼키면 테스트가 엉뚱한 500으로 깨지므로 SQL 오류에서 바로 멈춘다
 echo "===== 앱 버전 시드 ====="
 compose exec -T postgres psql --quiet --username=runiverse --dbname=runiverse_e2e \
   --set ON_ERROR_STOP=1 --file=- < "${E2E_DIR}/sql/app-versions.sql"
-# 러닝 세션 분리(M2) — 하트비트 표와 엔진 스위치(E2E_ENGINE)를 넣고, 표가 생긴 뒤에야 커넥터를 등록한다
-echo "===== 메인 CDC 준비 · 엔진 스위치 (${E2E_ENGINE}) ====="
+# 러닝 세션 분리(M2) — 하트비트 표를 넣고, 표가 생긴 뒤에야 커넥터를 등록한다
+echo "===== 메인 CDC 준비 ====="
 compose exec -T postgres psql --quiet --username=runiverse --dbname=runiverse_e2e \
-  --set ON_ERROR_STOP=1 --set engine="${E2E_ENGINE}" --file=- < "${E2E_DIR}/sql/main-cdc.sql"
+  --set ON_ERROR_STOP=1 --file=- < "${E2E_DIR}/sql/main-cdc.sql"
 compose run --rm --no-deps connect-init
 wait_for_connectors
 echo "===== E2E 테스트 실행 ====="

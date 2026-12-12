@@ -6,8 +6,10 @@ import com.runiverse.running_service.application.match.command.broadcast.Broadca
 import com.runiverse.running_service.application.match.port.in.BroadcastMatchEventUsecase;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomChat;
-import com.runiverse.running_service.application.match.port.out.RunningReady;
+import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomChatType;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.infrastructure.redis.match.MatchEventListener;
 import com.runiverse.running_service.infrastructure.redis.match.MatchEventRedisAdapter;
 import com.runiverse.running_service.support.LogCapture;
@@ -26,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -79,8 +82,9 @@ class MatchEventListenerTest {
     @DisplayName("방 상태 이벤트는 Redis를 돌아도 받지 않을 사람이 비어 있다")
     void roomStateRoundTripExcludesNobody() {
         // given
-        MatchStreamEvent sent = MatchStreamEvent.runningReady(
-                new RunningReady(42L, LocalDateTime.of(2026, 11, 10, 19, 0), 10_000L));
+        MatchStreamEvent sent = MatchStreamEvent.updated(new RoomInfo(42L, RunningRoomType.MATCH,
+                RunningRoomStatus.MATCHING, LocalDateTime.of(2026, 11, 10, 19, 0),
+                LocalDateTime.of(2026, 11, 10, 18, 50), 7_000, 330, List.of(), List.of()));
 
         // when
         listener.onMessage(published(sent), null);

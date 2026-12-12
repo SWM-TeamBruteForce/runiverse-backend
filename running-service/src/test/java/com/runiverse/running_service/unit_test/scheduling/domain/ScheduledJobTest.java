@@ -127,10 +127,10 @@ class ScheduledJobTest {
         @Test
         @DisplayName("같은 대상의 다음 시도를 새 예약으로 만들고 실행한 예약은 그대로 둔다")
         void createsNewJobForNextAttempt() {
-            // given -> 강제 종료가 뛰는 사람이 남아 1분 뒤로 다시 건다
+            // given -> 끝나지 않은 작업이 1분 뒤로 다시 건다
             ScheduledJob job = ScheduledJob.builder()
                     .scheduledJobId(7L)
-                    .target(JobTarget.of(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID))
+                    .target(JobTarget.of(ScheduledJobType.MATCH_CLOSE, ROOM_ID))
                     .executeAt(EXECUTE_AT)
                     .build();
             job.markSent(EXECUTE_AT.plusSeconds(1));
@@ -152,7 +152,7 @@ class ScheduledJobTest {
         @DisplayName("시각 없이는 다시 걸 수 없다")
         void rejectsNullExecuteAt() {
             // given
-            ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID, EXECUTE_AT);
+            ScheduledJob job = ScheduledJob.reserve(ScheduledJobType.MATCH_CLOSE, ROOM_ID, EXECUTE_AT);
 
             // when & then
             assertThatThrownBy(() -> job.retryAt(null)).isInstanceOf(ExecuteAtRequiredException.class);

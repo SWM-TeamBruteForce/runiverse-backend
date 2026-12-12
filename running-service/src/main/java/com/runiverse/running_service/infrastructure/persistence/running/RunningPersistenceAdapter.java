@@ -12,20 +12,14 @@ import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomP
 import com.runiverse.running_service.application.running.port.out.CreateRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.ExistsActiveRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.ExistsRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.LoadRoomPlayerPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningResultPlayersPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningResultRecordPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningSplitsPort;
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
-import com.runiverse.running_service.application.running.port.out.LockRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.LockRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.RunningResultPlayer;
 import com.runiverse.running_service.application.running.port.out.RunningResultRecord;
 import com.runiverse.running_service.application.running.port.out.RunningSplitRow;
-import com.runiverse.running_service.application.running.port.out.UpdateRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.UpdateRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.metric.vo.Distance;
@@ -56,9 +50,8 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 public class RunningPersistenceAdapter implements CreateRunningPlayerPort, CreateRunningRoomPort,
-        ExistsActiveRunningPlayerPort, LoadRunningRoomPort, LockRunningRoomPort, UpdateRunningRoomPort,
-        LockRunningPlayerPort, UpdateRunningPlayerPort, LoadRoomPlayerPort,
-        ExistsRunningPlayerPort, LoadRunningResultPlayersPort, LoadRunningResultRecordPort, LoadRunningSplitsPort,
+        ExistsActiveRunningPlayerPort, LoadRunningRoomPort,
+        LoadRunningResultPlayersPort, LoadRunningResultRecordPort, LoadRunningSplitsPort,
         // 매칭 유스케이스가 자기 포트로 같은 애그리거트를 다룬다
         CreateMatchApplicationPort, ExistsActiveApplicationPort,
         CreateMatchRoomPort, UpdateMatchRoomPort, LockMatchRoomPort,
@@ -288,42 +281,6 @@ public class RunningPersistenceAdapter implements CreateRunningPlayerPort, Creat
         return updated == 1;
     }
 
-    // deleted_at을 보지 않는다 — 이미 종료된 참가자도 찾아야 RUNNING_FINISH가 멱등이 된다.
-    // 방 배정은 세션이 들고 있으므로 세션을 거쳐 참가자를 찾는다
-    @Override
-    public Optional<RunningPlayer> load(RunningRoomId runningRoomId, UserId userId) {
-        return entityManager.createQuery("""
-                        SELECT player
-                        FROM RunningRoomSessionJpaEntity session
-                        JOIN RunningPlayerJpaEntity player
-                            ON player.runningPlayerId = session.runningPlayerId
-                        WHERE session.room.runningRoomId = :roomId
-                          AND player.userId = :userId
-                        """, RunningPlayerJpaEntity.class)
-                .setParameter("roomId", runningRoomId.value())
-                .setParameter("userId", userId.value())
-                .getResultStream()
-                .findFirst()
-                .map(this::toDomain);
-    }
-
-    // 아직 RUNNING으로 남은 참가자가 있는지 — 전원 종료돼야 방을 FINISHED로 닫는다.
-    // 참가자 전체를 불러와 세지 않고 존재 여부만 묻는다
-    @Override
-    public boolean existsRunning(RunningRoomId runningRoomId) {
-        return entityManager.createQuery("""
-                        SELECT COUNT(player)
-                        FROM RunningRoomSessionJpaEntity session
-                        JOIN RunningPlayerJpaEntity player
-                            ON player.runningPlayerId = session.runningPlayerId
-                        WHERE session.room.runningRoomId = :roomId
-                          AND player.status = :status
-                        """, Long.class)
-                .setParameter("roomId", runningRoomId.value())
-                .setParameter("status", RunningPlayerStatus.RUNNING)
-                .getSingleResult() > 0;
-    }
-
     @Override
     public List<RunningResultPlayer> loadPlayers(RunningRoomId runningRoomId) {
         // 세션이 방과 참가자를 잇는다. 기록은 아직 없을 수 있어 LEFT JOIN이다.
@@ -365,27 +322,6 @@ public class RunningPersistenceAdapter implements CreateRunningPlayerPort, Creat
                 .map(this::toDomain);
     }
 
-    // JOIN으로 걸면 세션 행까지 잠겨 시작과 새로 엇갈린다 — 서브쿼리로 참가자 행만 잠근다
-    @Override
-    public List<RunningPlayer> lockActiveInRoom(RunningRoomId runningRoomId) {
-        return entityManager.createQuery("""
-                        SELECT player
-                        FROM RunningPlayerJpaEntity player
-                        WHERE player.deletedAt IS NULL
-                          AND player.runningPlayerId IN (
-                              SELECT session.runningPlayerId
-                              FROM RunningRoomSessionJpaEntity session
-                              WHERE session.room.runningRoomId = :roomId)
-                        ORDER BY player.userId
-                        """, RunningPlayerJpaEntity.class)
-                .setParameter("roomId", runningRoomId.value())
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
-                .getResultStream()
-                .map(this::toDomain)
-                .toList();
-    }
-
-    // load와 조건이 같고 잠그는 것만 다르다 — 서브쿼리로 참가자 행만 잠근다
     @Override
     public Optional<RunningPlayer> lockInRoom(RunningRoomId runningRoomId, UserId userId) {
         return entityManager.createQuery("""

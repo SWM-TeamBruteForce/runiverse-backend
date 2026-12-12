@@ -4,6 +4,7 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.room.RoomSession;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
+import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
 import com.runiverse.running_service.domain.running.room.exception.AlreadyLeftRoomException;
 import com.runiverse.running_service.domain.running.room.exception.AlreadyRoomPlayerException;
 import com.runiverse.running_service.domain.running.room.exception.InvalidCloseAtException;
@@ -262,35 +263,17 @@ public class RunningRoomTest {
     class StatusTest {
 
         @Test
-        @DisplayName("모집 마감 후 시작하고 종료한다")
-        void matchedThenStartedThenFinished() {
+        @DisplayName("모집을 마감하면 확정(MATCHED)되고 닫힌 시각은 없다")
+        void closeMatchingConfirms() {
             // given
             RunningRoom room = matchRoom();
             room.join(user(2L), player(2L));
 
             // when
             room.closeMatching();
+
+            // then -> 시작 · 종료는 세션이 맡는다. 메인 방은 결과가 와서 닫힐 때까지 MATCHED다
             assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
-            room.start();
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
-            room.finish(CLOSED);
-
-            // then -> 종료 상태와 닫힌 시각은 한 번에 확정된다
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.FINISHED);
-            assertThat(room.getCloseAt()).contains(CLOSED);
-        }
-
-        @Test
-        @DisplayName("솔로 방은 확정 상태에서 바로 시작한다")
-        void soloRoomStartsFromMatched() {
-            // given -> 모집을 거치지 않았을 뿐 매칭 방과 같은 자리에서 출발한다
-            RunningRoom room = soloRoom();
-
-            // when
-            room.start();
-
-            // then
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
             assertThat(room.getCloseAt()).isEmpty();
         }
 
@@ -302,65 +285,12 @@ public class RunningRoomTest {
 
             // when -> 인원이 안 차도 취소하지 않는다
             room.closeMatching();
-            room.start();
 
             // then
             assertThat(room.getPlayerCount().current()).isEqualTo(1);
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
+            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
         }
 
-        @Test
-        @DisplayName("모집 중인 방은 마감 없이 시작하지 못한다")
-        void cannotStartWhileMatching() {
-            // given
-            RunningRoom room = matchRoom();
-
-            // when & then
-            assertThatThrownBy(room::start)
-                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
-        }
-
-        @Test
-        @DisplayName("시작한 방도 취소할 수 있다")
-        void startedRoomCanBeCancelled() {
-            // given
-            RunningRoom room = soloRoom();
-            room.start();
-
-            // when
-            room.cancel(CLOSED);
-
-            // then -> 취소는 종착 상태라 이후로는 종료로도 갈 수 없다
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
-            assertThat(room.getCloseAt()).contains(CLOSED);
-            assertThatThrownBy(() -> room.finish(CLOSED.plusMinutes(1)))
-                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
-        }
-
-        @Test
-        @DisplayName("종료된 방은 더 이상 상태가 바뀌지 않는다")
-        void finishedRoomIsTerminal() {
-            // given
-            RunningRoom room = soloRoom();
-            room.start();
-            room.finish(CLOSED);
-
-            // when & then
-            assertThatThrownBy(() -> room.cancel(CLOSED.plusMinutes(1)))
-                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
-        }
-
-        @Test
-        @DisplayName("전이가 거절되면 닫힌 시각도 남지 않는다")
-        void rejectedTransitionKeepsCloseAtEmpty() {
-            // given -> 모집 중인 방은 종료로 갈 수 없다
-            RunningRoom room = matchRoom();
-
-            // when & then -> 상태가 안 바뀌었는데 시각만 찍히면 조회가 거짓말을 한다
-            assertThatThrownBy(() -> room.finish(CLOSED))
-                    .isInstanceOf(InvalidRoomStatusTransitionException.class);
-            assertThat(room.getCloseAt()).isEmpty();
-        }
     }
 
     @Nested
@@ -383,25 +313,6 @@ public class RunningRoomTest {
             assertThat(room.getSessions()).hasSize(2);
             assertThat(sessionOf(room, user(2L)).isConnected()).isFalse();
             assertThat(sessionOf(room, user(2L)).getLeaveCount().value()).isEqualTo(1);
-        }
-
-        @Test
-        @DisplayName("러닝이 시작된 뒤에도 마지막 참가자가 빠지면 방이 닫힌다")
-        void startedRoomIsCancelledWhenEmptied() {
-            // given -> 1인으로 확정돼 혼자 뛰는 방
-            RunningRoom room = matchRoom();
-            room.closeMatching();
-            room.start();
-
-            // when -> 혼자 뛰던 사람이 나간다
-            room.leave(HOST_USER, LEFT_AT);
-
-            // then -> 남은 사람이 없으면 시작 여부와 무관하게 방도 없다
-            assertThat(room.getPlayerCount().current()).isZero();
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
-            assertThat(room.getCloseAt()).contains(LEFT_AT);   // 마지막 이탈이 곧 방이 닫힌 시각
-            assertThat(sessionOf(room, HOST_USER).isConnected()).isFalse();
-            assertThat(sessionOf(room, HOST_USER).getLeaveCount().value()).isEqualTo(1);
         }
 
         @Test
@@ -437,59 +348,6 @@ public class RunningRoomTest {
         }
 
         @Test
-        @DisplayName("다시 들어오면 세션을 새로 만들지 않고 되살린다")
-        void rejoinRestoresSession() {
-            // given
-            RunningRoom room = matchRoom();
-            room.join(user(2L), player(2L));
-            room.leave(user(2L), LEFT_AT);
-
-            // when
-            room.rejoin(user(2L));
-
-            // then -> 관계는 하나뿐이고 나간 이력은 남는다
-            assertThat(room.getPlayerCount().current()).isEqualTo(2);
-            assertThat(room.getSessions()).hasSize(2);
-            assertThat(sessionOf(room, user(2L)).isConnected()).isTrue();
-            assertThat(sessionOf(room, user(2L)).getLeaveCount().value()).isEqualTo(1);
-        }
-
-        @Test
-        @DisplayName("러닝이 시작된 뒤에도 다시 들어올 수 있다")
-        void rejoinAfterStarted() {
-            // given
-            RunningRoom room = matchRoom();
-            room.join(user(2L), player(2L));
-            room.closeMatching();
-            room.start();
-            room.leave(user(2L), LEFT_AT);
-
-            // when -> 재입장은 모집 조건을 타지 않는다
-            room.rejoin(user(2L));
-
-            // then
-            assertThat(room.getPlayerCount().current()).isEqualTo(2);
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.STARTED);
-        }
-
-        @Test
-        @DisplayName("나갔다 들어오기를 반복하면 이탈 횟수가 쌓인다")
-        void leaveCountAccumulates() {
-            // given
-            RunningRoom room = matchRoom();
-            room.join(user(2L), player(2L));
-
-            // when
-            room.leave(user(2L), LEFT_AT);
-            room.rejoin(user(2L));
-            room.leave(user(2L), LEFT_AT.plusMinutes(1));
-
-            // then -> 페널티 판정 근거가 된다
-            assertThat(sessionOf(room, user(2L)).getLeaveCount().value()).isEqualTo(2);
-            assertThat(room.getPlayerCount().current()).isEqualTo(1);
-        }
-
-        @Test
         @DisplayName("이미 나간 사람이 또 이탈해도 남은 참가자의 방은 취소되지 않는다")
         void leaveTwiceWithoutRejoinDoesNotCancelRoom() {
             // given -> 2인 방에서 2L이 이미 나갔다
@@ -509,11 +367,19 @@ public class RunningRoomTest {
         @Test
         @DisplayName("종료된 방의 이탈이 거절되면 인원·세션도 그대로다")
         void rejectedLeaveOnFinishedRoomKeepsRoomIntact() {
-            // given -> 러닝이 끝난 뒤 마지막 참가자가 연결을 끊는다
-            RunningRoom room = matchRoom();
-            room.closeMatching();
-            room.start();
-            room.finish(CLOSED);
+            // given -> 결과가 와서 닫힌 방에 마지막 참가자의 이탈이 늦게 들어온다
+            RunningRoom room = RunningRoom.builder()
+                    .runningRoomId(1L)
+                    .type(RunningRoomType.MATCH)
+                    .status(RunningRoomStatus.FINISHED)
+                    .startAt(START)
+                    .closeAt(CLOSED)
+                    .targetDistance(TARGET_DISTANCE)
+                    .avgPace(HOST_PACE)
+                    .currentPlayerCount(1)
+                    .maxPlayerCount(4)
+                    .sessions(List.of(new SessionDraft(HOST_USER, HOST, 0, true)))
+                    .build();
 
             // when & then -> 취소로 못 가는 방이면 아무것도 바뀌지 않아야 한다
             assertThatThrownBy(() -> room.leave(HOST_USER, CLOSED.plusMinutes(1)))
@@ -523,40 +389,6 @@ public class RunningRoomTest {
             assertThat(room.getCloseAt()).contains(CLOSED);   // 종료 때 찍힌 값이 덮이지 않는다
             assertThat(sessionOf(room, HOST_USER).isConnected()).isTrue();
             assertThat(sessionOf(room, HOST_USER).getLeaveCount().value()).isZero();
-        }
-
-        @Test
-        @DisplayName("이미 방에 있는 사람은 다시 들어오지 못한다")
-        void rejectRejoinWhenAlreadyIn() {
-            // given
-            RunningRoom room = matchRoom();
-
-            // when & then
-            assertThatThrownBy(() -> room.rejoin(HOST_USER))
-                    .isInstanceOf(AlreadyRoomPlayerException.class);
-        }
-
-        @Test
-        @DisplayName("취소된 방에는 다시 들어오지 못한다")
-        void rejectRejoinToCancelledRoom() {
-            // given
-            RunningRoom room = matchRoom();
-            room.leave(HOST_USER, LEFT_AT);   // 마지막 1인이 나가 방이 취소된다
-
-            // when & then
-            assertThatThrownBy(() -> room.rejoin(HOST_USER))
-                    .isInstanceOf(RoomNotJoinableException.class);
-        }
-
-        @Test
-        @DisplayName("이 방의 참가자가 아니면 다시 들어오지 못한다")
-        void rejectRejoinUnknownPlayer() {
-            // given
-            RunningRoom room = matchRoom();
-
-            // when & then -> 처음 들어오는 건 join()이 받는다
-            assertThatThrownBy(() -> room.rejoin(user(99L)))
-                    .isInstanceOf(NotRoomPlayerException.class);
         }
 
         @Test

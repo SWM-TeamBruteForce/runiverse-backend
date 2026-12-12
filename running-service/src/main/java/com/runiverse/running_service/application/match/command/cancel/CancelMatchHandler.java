@@ -16,7 +16,6 @@ import com.runiverse.running_service.application.match.port.out.MatchCooldownPor
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
-import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.metric.vo.Pace;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
@@ -52,7 +51,6 @@ public class CancelMatchHandler implements CancelMatchUsecase {
     private final RoomInfoAssembler roomInfoAssembler;
     private final RoomChatPresenceWriter roomChatPresenceWriter;
     private final ApplicationEventPublisher eventPublisher;
-    private final LoadRunningEnginePort loadRunningEnginePort;
 
     @Override
     public void handle(CancelMatchCommand command) {
@@ -73,9 +71,9 @@ public class CancelMatchHandler implements CancelMatchUsecase {
         RunningRoom room = lockMatchRoomPort.lockById(roomId)
                 .orElseThrow(() -> new IllegalStateException(
                         "배정된 방을 찾을 수 없다 — runningRoomId=" + roomId.value()));
-        // 5. 세션이 맡은 방은 메인에서 끝내지 않는다 — 메인이 먼저 끝내면 세션 결과가 반영 4단계에서 멈춰 방이 닫히지 않는다.
-        //    확정(MATCHING을 벗어남) 때 세션에 넘어갔다. 스위치는 열린 방이 없을 때만 바꿔(maintenance-checklist) 지금 값으로 본다
-        if (room.getStatus() != RunningRoomStatus.MATCHING && loadRunningEnginePort.load().isSession()) {
+        // 5. 확정된 방은 메인에서 끝내지 않는다 — 확정(MATCHING을 벗어남) 때 세션에 넘어갔고,
+        //    메인이 먼저 끝내면 세션 결과가 반영 4단계에서 멈춰 방이 닫히지 않는다
+        if (room.getStatus() != RunningRoomStatus.MATCHING) {
             throw new MatchLeaveUnavailableException();
         }
 

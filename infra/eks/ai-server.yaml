@@ -1,0 +1,50 @@
+# AI 서버 — 기록 카드 음악 요청을 받아 SageMaker를 부르고 완료를 AI DB outbox에 쓴다(Debezium이 발행).
+# 코드는 runiverse-ai-server 저장소. 비밀번호·주소는 Secret ai-server(secrets.sh ai-server)에서 받는다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ai-server
+  namespace: runiverse
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-server
+  namespace: runiverse
+spec:
+  # 한 대만 — 완료 확인 워커가 DB를 훑어 결과를 쓰므로 두 대가 겹치면 같은 요청을 함께 본다
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: ai-server }
+  template:
+    metadata:
+      labels: { app: ai-server }
+    spec:
+      serviceAccountName: ai-server
+      automountServiceAccountToken: false
+      # 처리 중인 한 건을 끝내고 Kafka 그룹에서 빠질 시간
+      terminationGracePeriodSeconds: 60
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      containers:
+        - name: app
+          image: ${AI_IMAGE}
+          envFrom: [{ secretRef: { name: ai-server } }]
+          env:
+            - { name: KAFKA_ENV, value: prod }
+            - { name: KAFKA_CA_PATH, value: /app/config/kafka-ca.crt }
+            - { name: INPUT_PREFIX, value: async/inputs/prod }
+            - { name: ENDPOINT_NAME, value: runiverse-music-prod-v1 }
+            - { name: AWS_REGION, value: ap-northeast-2 }
+            - { name: DB_PORT, value: "3307" }
+            - { name: DB_NAME, value: runiverse_ai_prod }
+            - { name: DB_USER, value: runiverse_ai }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, runAsNonRoot: true }
+          volumeMounts:
+            - { name: kafka-ca, mountPath: /app/config, readOnly: true }
+      volumes:
+        - name: kafka-ca
+          secret: { secretName: kafka-ca }

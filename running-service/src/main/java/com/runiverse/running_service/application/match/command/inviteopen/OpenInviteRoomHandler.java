@@ -69,17 +69,12 @@ public class OpenInviteRoomHandler implements OpenInviteRoomUsecase {
         RunningRoom room = createMatchRoomPort.create(RunningRoom.openInvite(
                 userId, player.getRunningPlayerId().orElseThrow(), pace.secondsPerKm(),
                 command.targetDistanceMeters(), startAt));
-        // 5. 예약은 매칭 방과 같은 다섯 가지다 — 마감만 초대 오프셋이고 나머지는 매칭 설정을 쓴다.
+        // 5. 예약은 매칭 방과 같은 두 가지다 — 마감만 초대 오프셋이고 리마인더는 매칭 설정을 쓴다.
         //    방과 같은 트랜잭션이라 방이 롤백되면 예약도 사라진다
         Long roomId = room.getRunningRoomId().orElseThrow().value();
         scheduleJobPort.schedule(ScheduledJobType.MATCH_CLOSE, roomId, inviteStartPolicy.closeAt(startAt));
         scheduleJobPort.schedule(
                 ScheduledJobType.RUNNING_REMINDER, roomId, startAt.minus(matchProperties.reminderOffset()));
-        scheduleJobPort.schedule(
-                ScheduledJobType.RUNNING_READY, roomId, startAt.minus(matchProperties.readyOffset()));
-        scheduleJobPort.schedule(ScheduledJobType.RUNNING_START, roomId, startAt);
-        scheduleJobPort.schedule(
-                ScheduledJobType.RUNNING_FORCE_FINISH, roomId, startAt.plus(matchProperties.forceFinishOffset()));
         // 6. 채팅에 방을 연 사람이 들어왔다는 줄을 남긴다 — 수락해 들어온 사람이 본다
         roomChatPresenceWriter.joined(room, userId);
         // 혼자인 방이라 알릴 기존 참가자가 없다 — 본인은 응답을 받고 스트림을 열어 입장 스냅샷을 받는다

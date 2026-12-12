@@ -1,6 +1,5 @@
 package com.runiverse.running_service.unit_test.match.application;
 
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.SendUserNotificationPort;
@@ -107,7 +106,7 @@ class SendInvitationHandlerTest {
         handler = new SendInvitationHandler(
                 lockMatchRoomPort, updateMatchRoomPort, checkFriendPort, loadUserStatusPort,
                 new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES), INVITE_PROPERTIES,
-                new SessionRoomStartPolicy(() -> RunningEngine.SESSION),
+                new SessionRoomStartPolicy(),
                 roomInfoAssembler, sendUserNotificationPort, eventPublisher);
         inviter = newUser();
         friend = newUser();

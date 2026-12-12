@@ -23,7 +23,7 @@ class MatchE2eTest extends E2eTestSupport {
     private static final int ONBOARDING_PACE = 330;       // signUpAndOnboard의 평균 페이스
 
     // 같은 슬롯·거리면 테스트끼리 한 방에 합쳐져 테스트마다 다른 내일 슬롯을 쓴다
-    private static final LocalDate TOMORROW = LocalDate.now(APP_ZONE).plusDays(1);
+    private static final LocalDate TOMORROW = RUN_DATE.plusDays(1);
     private static final LocalDateTime FLOW_SLOT = TOMORROW.atTime(18, 0);
     private static final LocalDateTime GUARD_SLOT = TOMORROW.atTime(20, 0);
     private static final LocalDateTime DELETION_SLOT = TOMORROW.atTime(19, 0);
@@ -144,20 +144,19 @@ class MatchE2eTest extends E2eTestSupport {
     @Test
     @DisplayName("러닝이 시작된 뒤에는 취소 API로 끊을 수 없어 409로 막힌다")
     void cancelIsRejectedAfterRunningStarted() {
-        // given - 취소는 신청이 RUNNING인지로만 막아 바로 시작되는 솔로 방으로 만든다
+        // given - 바로 확정되는 솔로 방을 세션에서 시작했다
         TestUser user = signUpAndOnboard();
-        long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken())
-                .number("runningRoomId");
-        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
+        long runningRoomId = openSoloRoomOnSession(user);
+        try (RunningWebSocket socket = connectSessionRunningWebSocket(user.accessToken())) {
             socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
             socket.await("RUNNING_STARTED");
 
             // when
             Response response = post("/match-rooms/leave", null, user.accessToken());
 
-            // then - 종료는 WS RUNNING_FINISH가 맡는다
+            // then - 확정된 방은 세션이 맡아 메인에서 나갈 수 없다. 종료는 세션 WS RUNNING_FINISH가 맡는다
             assertThat(response.status()).isEqualTo(409);
-            assertThat(response.text("code")).isEqualTo("MATCH_ALREADY_STARTED");
+            assertThat(response.text("code")).isEqualTo("MATCH_LEAVE_UNAVAILABLE");
             assertThat(get("/users/me/status", user.accessToken()).text("status"))
                     .isEqualTo("RUNNING");
         }

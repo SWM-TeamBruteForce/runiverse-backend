@@ -5,7 +5,6 @@ import com.runiverse.running_service.application.match.port.out.MatchEventType;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomChat;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
-import com.runiverse.running_service.application.match.port.out.RunningReady;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomChatType;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
@@ -123,7 +122,6 @@ class MatchStreamEventTest {
             assertThat(event.excludedUserId()).isEqualTo(new UserId(SENDER));
             assertThat(event.chat().chatId()).isEqualTo(3021L);
             assertThat(event.room()).isNull();
-            assertThat(event.ready()).isNull();
         }
 
         @Test
@@ -175,17 +173,13 @@ class MatchStreamEventTest {
     }
 
     @Test
-    @DisplayName("확정 통지와 시작 통지는 남은 시간 필드를 쓰지 않는다")
-    void confirmedAndReadyCarryNoEntranceTime() {
+    @DisplayName("확정 통지는 남은 시간 필드를 쓰지 않는다")
+    void confirmedCarriesNoEntranceTime() {
         // when
         MatchStreamEvent confirmed = MatchStreamEvent.confirmed(roomOf(RunningRoomType.MATCH));
-        MatchStreamEvent ready = MatchStreamEvent.runningReady(new RunningReady(ROOM_ID, START, 10_000L));
 
-        // then -> RUNNING_READY의 남은 시간은 ready 페이로드가 갖는다
+        // then
         assertThat(confirmed.type()).isEqualTo(MatchEventType.MATCH_CONFIRMED);
         assertThat(confirmed.startsInMs()).isNull();
-        assertThat(ready.type()).isEqualTo(MatchEventType.RUNNING_READY);
-        assertThat(ready.startsInMs()).isNull();
-        assertThat(ready.ready().startsInMs()).isEqualTo(10_000L);
     }
 }

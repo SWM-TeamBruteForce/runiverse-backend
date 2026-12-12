@@ -4,12 +4,12 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.match.command.broadcast.BroadMatchEventHandler;
 import com.runiverse.running_service.application.match.command.broadcast.BroadcastMatchEventCommand;
 import com.runiverse.running_service.application.match.port.out.MatchStreamConnection;
+import com.runiverse.running_service.application.match.port.out.MatchEventType;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.MatchStreamPort;
 import com.runiverse.running_service.application.match.port.out.LoadMatchRoomMembersPort;
 import com.runiverse.running_service.application.match.port.out.RoomChat;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
-import com.runiverse.running_service.application.match.port.out.RunningReady;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomChatType;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
@@ -69,9 +69,9 @@ class BroadMatchEventHandlerTest {
     @Test
     @DisplayName("RoomInfo를 싣지 않는 이벤트도 수신자를 찾는다")
     void findsMembersForEventWithoutRoomInfo() {
-        // given -> RUNNING_READY는 room이 null이다. 방 ID를 RoomInfo에서 꺼내면 여기서 터진다
-        MatchStreamEvent event = MatchStreamEvent.runningReady(
-                new RunningReady(ROOM_ID, LocalDateTime.now().plusSeconds(10), 10_000));
+        // given -> 채팅 이벤트는 room이 null이다. 방 ID를 RoomInfo에서 꺼내면 여기서 터진다
+        MatchStreamEvent event = new MatchStreamEvent(MatchEventType.ROOM_CHAT_DELETED, ROOM_ID,
+                null, null, null, null);
         givenMembers(USER_A);
 
         // when

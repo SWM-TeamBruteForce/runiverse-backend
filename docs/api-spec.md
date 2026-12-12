@@ -103,7 +103,7 @@
 | `MATCH_ROOM_UPDATED` | 방 상태 갱신 (`RoomInfo`) — 인원 변동. 매칭 방만 |
 | `INVITE_ROOM_ENTRANCE` | 초대 방 연결 직후 스냅샷 (`RoomInfo` + `startsInMs`) — 초대 방만 |
 | `INVITE_ROOM_UPDATED` | 초대 방 상태 갱신 (`RoomInfo`) — 인원·초대 현황 변동. 초대 방만 |
-| `RUNNING_READY` | 곧 시작 통지 — `start_at` 직전(리드타임은 운영값)에 서버가 한 번 보낸다. 클라의 `RUNNING_START` 발사 타이머 기준 (5-C) |
+| ~~`RUNNING_READY`~~ | **매칭 스트림으로는 보내지 않는다** — 곧 시작 통지는 러닝 세션 서버가 러닝 WS 대기 채널로 보낸다 (5-C, D-122 · D-140) |
 | `ROOM_CHAT_SENT` · `ROOM_CHAT_EDITED` · `ROOM_CHAT_DELETED` | 대기방 채팅 보내기·수정·삭제와 입장·퇴장 안내 줄 (`Chat`) — 그 줄의 당사자를 뺀 방 참가자에게. 매칭·초대 방 공통 (5-E) |
 
 **러닝 WebSocket** — `/api/v1/ws/running`, 메시지 9종. 매칭 러닝과 솔로 러닝이 같은 채널을 쓴다. 이 외에 **ack 2종**(`RUNNING_STARTED`·`RUNNING_FINISHED`)과 **헬스 체크 2종**(`HEALTH_CHECK`·`HEALTH_CHECKED`)이 있다.
@@ -1247,9 +1247,9 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 - 방장은 없으며 현재 방 참가자 누구나 친구를 초대할 수 있다. 초대할 수 있는 친구 수는 제한하지 않고, 한 사람이 같은 친구에게 보내는 횟수(처음 포함)만 운영 설정(`invite.max-invite-count`, 현재 5)까지다.
 - 방은 최대 4명이며 먼저 수락한 순서대로 입장시키고, 자리가 차면 이후 수락은 막는다.
 - **매칭 방에서는 초대할 수 없다** — 4-2는 초대 방이 아니면 404다.
-- **모집 마감(`closeAt`)은 `start_at - 초대 마감 오프셋`(운영 설정 `invite.close-offset`, 현재 1분)이다** — 매칭의 마감 오프셋(10분)과 따로 둔다. 초대·수락은 그 전까지만 된다. 시작 통지(`RUNNING_READY`, 시작 10초 전)는 매칭 방과 같다.
+- **모집 마감(`closeAt`)은 `start_at - 초대 마감 오프셋`(운영 설정 `invite.close-offset`, 현재 1분)이다** — 매칭의 마감 오프셋(10분)과 따로 둔다. 초대·수락은 그 전까지만 된다. 시작 통지(러닝 WS `RUNNING_READY`, 시작 10초 전)는 매칭 방과 같다.
 - **제재가 없다** — 언제 나가든(5-A), 조기 종료하든(5-D) `_NO_PENALTY`이고 쿨다운을 걸지 않는다.
-- **방 상태 이벤트가 따로 있다** — 연결 직후 스냅샷은 `INVITE_ROOM_ENTRANCE`, 그 뒤 갱신은 `INVITE_ROOM_UPDATED`다(5-B). 매칭 방의 `MATCH_CONFIRMED`·`MATCH_ROOM_ENTRANCE`·`MATCH_ROOM_UPDATED`는 보내지 않는다 — 초대 방의 마감은 "더 이상 초대받지 않는다"일 뿐 매칭 성사가 아니라 확정 연출을 두지 않는다. `RUNNING_READY`(5-C)는 매칭 방과 같다.
+- **방 상태 이벤트가 따로 있다** — 연결 직후 스냅샷은 `INVITE_ROOM_ENTRANCE`, 그 뒤 갱신은 `INVITE_ROOM_UPDATED`다(5-B). 매칭 방의 `MATCH_CONFIRMED`·`MATCH_ROOM_ENTRANCE`·`MATCH_ROOM_UPDATED`는 보내지 않는다 — 초대 방의 마감은 "더 이상 초대받지 않는다"일 뿐 매칭 성사가 아니라 확정 연출을 두지 않는다. 러닝 WS `RUNNING_READY`(5-C)는 매칭 방과 같다.
 
 ### 4-1. `POST /api/v1/match-rooms/invite` — 초대 방 개설
 
@@ -1461,7 +1461,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 | `MATCH_ROOM_UPDATED` | 인원 변동 — `data` = `RoomInfo`. 러닝 시작은 이 이벤트로 알리지 않는다. 매칭 방만 |
 | `INVITE_ROOM_ENTRANCE` | 연결 직후 스냅샷 — `data` = `RoomInfo` + `startsInMs`. 초대 방만 |
 | `INVITE_ROOM_UPDATED` | 인원 변동·초대 현황 변동·모집 마감(초대 만료) — `data` = `RoomInfo`. 초대 방만 |
-| `RUNNING_READY` | 곧 시작 통지 — `start_at` 직전에 한 번 (5-C) |
+| ~~`RUNNING_READY`~~ | 보내지 않는다 — 곧 시작 통지는 러닝 WS가 맡는다 (5-C, D-140) |
 | `ROOM_CHAT_SENT` · `ROOM_CHAT_EDITED` · `ROOM_CHAT_DELETED` | 대기방 채팅 — `data` = `Chat`. 그 줄의 당사자 제외. 매칭·초대 방 공통 (5-E) |
 
 - 연결 직후 서버가 현재 상태를 보낸다. 방 상태 이벤트는 변경분이 아니라 해당 객체의 전체 상태를 담으므로 `Last-Event-ID` 재개는 사용하지 않는다. **채팅 이벤트만 변경분이다** — 놓친 채팅은 다시 연결한 뒤 채팅 목록(5-E-1)으로 맞춘다.
@@ -1639,9 +1639,9 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **서버가 모집 마감 시각으로 분기**
   - 대기 중(마감 전) = 대기 취소(`status=MATCHED_LEFT_NO_PENALTY` + `deleted_at` 기록). **본인이 마지막 참가자였으면 방도 `CANCELLED`**. 제재 없음
   - **분기는 방의 `status`가 아니라 모집 마감 시각으로 한다** — 마감이 지났는데 스케줄러가 아직 `MATCHING`을 안 닫은 틈에 나가면 제재를 피할 수 있기 때문이다
-  - **러닝이 시작된 뒤(`status='RUNNING'`)에는 이 API를 쓸 수 없다** — `409 MATCH_ALREADY_STARTED`. 종료는 WS `RUNNING_FINISH`가 맡으며, 여기서 끊으면 GPS 트랙과 기록이 저장되지 않는다
-  - **러닝 세션 서버가 맡은 방은 확정 뒤 이 API로 나갈 수 없다** — 엔진 스위치가 세션이고 방이 `MATCHING`을 지났으면(혼자 달리기는 만들자마자) `409 MATCH_LEAVE_UNAVAILABLE`. 운영 스위치가 옛 엔진인 동안은 나오지 않는다 — 세션에서는 러닝 WS `RUNNING_LEAVE`(5-C)로 나간다(D-113 · D-123)
-  - 확정 후(`MATCHED`) = 이탈(`status=MATCHED_LEFT_PENALTY` 또는 `MATCHED_LEFT_NO_PENALTY`, `deleted_at` 기록). 제재 대상 여부는 **이 시점에 모집 마감(`start_at - 오프셋`)과 `current_player_count`로 판정해 값에 굳힌다** — 혼자 남은 방(`1`)에서 나가면 마감이 지났어도 면제다. **초대 방(`type='INVITE'`)은 언제나 `MATCHED_LEFT_NO_PENALTY`다.** 쿨다운이 걸리는 경우에만 클라는 나가기 전에 그 사실을 안내한다
+  - **확정 뒤에는 이 API로 나갈 수 없다** — 방이 `MATCHING`을 지났으면(혼자 달리기는 만들자마자) `409 MATCH_LEAVE_UNAVAILABLE`. 확정 뒤 이탈은 러닝 세션 서버의 러닝 WS `RUNNING_LEAVE`(5-C)로 한다(D-113 · D-123 · D-140)
+  - **참가자가 이미 `RUNNING`이면** 방 상태를 보기 전에 `409 MATCH_ALREADY_STARTED`다
+  - ~~확정 후(`MATCHED`) = 이탈~~ — 옛 엔진 동작이다. D-140 뒤에는 위 `409 MATCH_LEAVE_UNAVAILABLE`로 막히고, 아래는 세션의 `RUNNING_LEAVE`가 같은 규칙으로 정한다: 이탈(`status=MATCHED_LEFT_PENALTY` 또는 `MATCHED_LEFT_NO_PENALTY`, `deleted_at` 기록). 제재 대상 여부는 **이 시점에 모집 마감(`start_at - 오프셋`)과 `current_player_count`로 판정해 값에 굳힌다** — 혼자 남은 방(`1`)에서 나가면 마감이 지났어도 면제다. **초대 방(`type='INVITE'`)은 언제나 `MATCHED_LEFT_NO_PENALTY`다.** 쿨다운이 걸리는 경우에만 클라는 나가기 전에 그 사실을 안내한다
   - 남은 인원에게는 `MATCH_ROOM_UPDATED`(초대 방은 `INVITE_ROOM_UPDATED`)를 스트림으로 발신한다. **혼자 남아도 방은 취소하지 않는다**
 - **시각으로 취소를 차단하지 않는다.** 시작 직전까지 호출할 수 있고 늦은 이탈은 쿨다운으로 다룬다
 - **Response `204 No Content`** — 이후 클라는 SSE 스트림을 닫는다
@@ -1759,7 +1759,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 #### `MATCH_ROOM_UPDATED` (SSE) — 매칭방 정보 갱신
 
 - `data` = `RoomInfo` 전체 재전송. **인원 변동이 이 이벤트로 나간다**(연결 직후 스냅샷은 `MATCH_ROOM_ENTRANCE`) — 모집 중 참가·이탈뿐 아니라 확정 후 이탈, 시작 후 미접속자(`JOINED`)의 취소·탈퇴로 인원이 줄 때도 나간다
-- **`STARTED` 전환은 이 이벤트로 알리지 않는다** — 시작 통지는 `RUNNING_READY`가 맡고(5-C), 방의 `STARTED` 전환은 `start_at` 정각의 시작 스케줄러가 일으킨다. 다만 그 뒤에 붙은 입장 스냅샷(`MATCH_ROOM_ENTRANCE`)에는 `status: "STARTED"`가 실려 온다
+- **러닝 시작은 이 이벤트로 알리지 않는다** — 곧 시작 통지와 시작은 러닝 세션 서버의 러닝 WS가 맡는다(5-C, D-122 · D-140)
 - 클라는 **받으면 무조건 `RoomInfo`로 화면을 다시 그린다.** 무슨 일이 있었는지는 `status`·`players`·`invitations`가 말해주므로 이벤트를 더 쪼개지 않는다
 
 | `status` | 클라가 할 일 |
@@ -1796,14 +1796,14 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 |---|---|---|---|
 | `startsInMs` | Long | O | **이 이벤트를 보낸 시점 기준** 시작까지 남은 밀리초. 이미 지났으면 `0` |
 
-- **`startsInMs`는 남은 시간 표시용이다** — 클라는 기기 시각 대신 이 값으로 대기 화면의 남은 시간을 그린다. 발사 타이머는 여전히 `RUNNING_READY`의 `startsInMs`로 건다(5-C)
+- **`startsInMs`는 남은 시간 표시용이다** — 클라는 기기 시각 대신 이 값으로 대기 화면의 남은 시간을 그린다. 발사 타이머는 러닝 WS `RUNNING_READY`의 `startsInMs`로 건다(5-C)
 - 수신 시 `status`별 처리는 `MATCH_ROOM_UPDATED` 표와 같다
 
 #### `INVITE_ROOM_UPDATED` (SSE) — 초대 방 정보 갱신
 
 - `data` = `RoomInfo` 전체 재전송(`startsInMs` 없음). 초대 보내기(4-2)·수락(4-3)·거절(4-4)·나가기(5-A)·모집 마감(남은 초대 만료로 `invitations`가 빈다) 때 방 참가자에게 보낸다
 - 클라는 받으면 무조건 `RoomInfo`로 화면을 다시 그린다 — `MATCH_ROOM_UPDATED`와 같다
-- **모집 마감 통지를 따로 두지 않는다** — 마감(시작 1분 전)은 이 갱신(`status: "MATCHED"`, 빈 `invitations`)으로만 알리고, 확정 연출 없이 대기 화면을 유지하다 `RUNNING_READY`(시작 10초 전)로 카운트다운에 들어간다
+- **모집 마감 통지를 따로 두지 않는다** — 마감(시작 1분 전)은 이 갱신(`status: "MATCHED"`, 빈 `invitations`)으로만 알리고, 확정 연출 없이 대기 화면을 유지하다 러닝 WS `RUNNING_READY`(시작 10초 전)로 카운트다운에 들어간다
 
 #### 방 나가기 — 별도 이벤트 없음
 
@@ -1819,6 +1819,8 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 ### 5-C. 러닝 카운트 다운 — SSE에서 WebSocket으로
 
+> **D-140 뒤** — `RUNNING_READY`는 메인 매칭 SSE로 오지 않는다. 확정 뒤 러닝 세션 서버가 러닝 WS 대기 채널에 붙은 연결로 보낸다(D-122). `data` 형식·규칙은 아래와 같고, 받는 연결은 「`RUNNING_READY` (S→C) — 곧 시작 통지 (러닝 세션 서버)」 절이 정한다.
+
 **출발 순간은 서버가 준 기준으로 맞추고, 3-2-1 표시는 클라가 한다.** 발화 신호를 정각에 보내면 네트워크 지연만큼 참가자마다 출발이 어긋나므로, 서버는 **미리** 알리고 클라가 타이머로 정각을 맞춘다.
 
 절차는 다음과 같다.
@@ -1829,11 +1831,11 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 4. `scheduledStartAt`에 타이머가 만료되면 러닝 화면으로 전환해 `RUNNING_START`를 보낸다. 방은 같은 시각의 시작 스케줄러가 이미 `STARTED`로 올려놨고, 참가자의 `RUNNING` 전환은 각자의 `RUNNING_START` 몫이다
 5. `RUNNING_STARTED` ack를 받으면 SSE 스트림을 닫는다
 
-**`RUNNING_READY`를 못 받아도 러닝은 시작한다** — SSE가 끊겼거나 앱이 백그라운드였으면 이벤트가 오지 않는다. 그때는 기기 시각으로 `scheduledStartAt`을 넘겼는지 보고 그냥 `RUNNING_START`를 보낸다. 서버가 방 상태로 판정하므로 틀린 요청이면 거절될 뿐이다.
+**`RUNNING_READY`를 못 받아도 러닝은 시작한다** — WS 연결이 늦었거나 앱이 백그라운드였으면 이벤트가 오지 않는다. 그때는 기기 시각으로 `scheduledStartAt`을 넘겼는지 보고 그냥 `RUNNING_START`를 보낸다. 서버가 방 상태로 판정하므로 틀린 요청이면 거절될 뿐이다.
 
-#### `RUNNING_READY` (SSE) — 곧 시작 통지
+#### `RUNNING_READY` (러닝 WS) — 곧 시작 통지
 
-- **발화 시점은 `scheduledStartAt - 리드타임`이다**(리드타임은 운영값). 방을 만들 때 모집 마감 예약과 함께 이 시각으로 예약을 걸고, 발화 시점에 방이 `MATCHED`가 아니면 보내지 않는다. **정각이 아니라 미리 보내는 것이 요점이다** — 정각에 보내면 클라의 발사 시점과 겹쳐 이벤트가 늘 늦게 도착한다
+- **발화 시점은 `scheduledStartAt - 리드타임`이다**(리드타임은 운영값). 방 확정을 받을 때 러닝 세션 서버가 이 시각으로 예약을 걸고, 발화 시점에 방이 `MATCHED`가 아니면 보내지 않는다. **정각이 아니라 미리 보내는 것이 요점이다** — 정각에 보내면 클라의 발사 시점과 겹쳐 이벤트가 늘 늦게 도착한다
 - 이 이벤트는 방 상태를 바꾸지 않는다. `STARTED` 전환은 `scheduledStartAt` 정각에 따로 걸린 시작 스케줄러가 일으킨다
 
 ```json
@@ -1926,7 +1928,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 ```
 
 - **러닝 세션 서버가 맡은 방에서만 받는다(D-73 · D-119)** — 앱은 확정 신호(`MATCH_CONFIRMED`, 초대 방은 `status: "MATCHED"`가 실린 `INVITE_ROOM_UPDATED`)를 받으면 러닝 WS에 붙어 이 메시지를 처음 보낸다. 솔로는 보내지 않는다 — 생성 201 뒤 바로 `RUNNING_START`
-- **옛 엔진은 이 메시지를 모른다** — 엔진 전환 전이나 되돌린 뒤에는 `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_WAIT"`)가 온다. 앱은 이것을 옛 서버라는 뜻으로 받아, 지금처럼 매칭 SSE로 대기 화면 · `RUNNING_READY`를 받고 시작 시각에 같은 연결로 `RUNNING_START`를 보낸다. 다시 보내지 않는다
+- ~~**옛 엔진은 이 메시지를 모른다**~~ — 옛 엔진은 D-140으로 없어져 더는 오지 않는다. 옛 기록: 엔진 전환 전이나 되돌린 뒤에는 `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_WAIT"`)가 온다. 앱은 이것을 옛 서버라는 뜻으로 받아, 지금처럼 매칭 SSE로 대기 화면 · `RUNNING_READY`를 받고 시작 시각에 같은 연결로 `RUNNING_START`를 보낸다. 다시 보내지 않는다
 - **상태를 바꾸지 않는다** — 방 · 참가자 · 화면 상태(`status`)는 그대로다. 연결을 방에 등록해 대기 중 알림을 받게 할 뿐이다. 그래서 대기 중에 끊겨도 상대에게 `DISCONNECTED`가 가지 않는다 — 화면 상태는 `RUNNING_START`부터 생긴다
 - **`RUNNING_START`는 같은 연결로 보낸다** — 새 연결을 열어 보내면 대기에 쓰던 연결이 `4001`로 닫힌다. 앱은 `4001`을 다른 기기가 이어받은 것으로 처리하므로, 새 연결을 열 거면 대기 연결을 먼저 닫는다
 - **대기 연결은 `HEALTH_CHECK`로 유지한다** — 좌표가 오가지 않는 구간이라 유휴 시간(운영값)을 넘기면 서버가 닫는다
@@ -1961,7 +1963,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 #### `RUNNING_READY` (S→C) — 곧 시작 통지 (러닝 세션 서버)
 
-- **`RUNNING_WAIT`로 대기 입장한 연결이 받는다(D-122)** — 매칭 SSE의 `RUNNING_READY`(위)와 같은 이름 · 같은 data · 같은 규칙(발화 시점 · `startsInMs` 표)이다. 러닝 세션 서버가 맡은 방에서는 매칭 SSE로 오지 않는다
+- **`RUNNING_WAIT`로 대기 입장한 연결이 받는다(D-122)** — 위 `RUNNING_READY` 절과 같은 data · 같은 규칙(발화 시점 · `startsInMs` 표)이다. 매칭 SSE로는 오지 않는다(D-140)
 - **대기 입장한 서버와 상관없이 온다** — 서버가 여러 대여도 그 방에 붙은 모든 연결이 받는다
 - **방이 `MATCHED`가 아니면 보내지 않는다** — 누군가 먼저 시작했거나 방이 닫힌 경우다. 못 받아도 위 「`RUNNING_READY`를 못 받아도 러닝은 시작한다」대로 시작 시각에 `RUNNING_START`를 보낸다
 

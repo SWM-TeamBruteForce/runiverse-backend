@@ -1,17 +1,14 @@
 package com.runiverse.e2e.recordcard;
 
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.RunningWebSocket;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,16 +24,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("배포 이미지 대상 기록 카드 작성(9-1 작성 요청 → S3 업로드 → 9-2 확정)·상세(8-1) E2E 테스트")
 class RecordCardE2eTest extends E2eTestSupport {
 
-    // 기록으로 남으려면 최소 100m·60초를 넘겨야 한다 — SoloRunningE2eTest와 같은 트랙이다
-    private static final int POINT_COUNT = 61;
-    private static final int SECONDS_PER_STEP = 2;
-    private static final double METERS_PER_STEP = 5.0;
-    private static final int BATCH_SIZE = 10;
-    private static final double METERS_PER_LATITUDE_DEGREE = 111_320.0;
-    private static final double START_LATITUDE = 37.5665;
-    private static final double START_LONGITUDE = 126.9780;
+    // 좌표 시각은 오프셋 없는 앱 시각이다 — 기록은 finishSoloRunOnSession의 트랙(SoloRunningE2eTest와 같다)으로 만든다
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
-    private static final Duration FINISH_TIMEOUT = Duration.ofSeconds(30);
 
     // application.properties의 record-card.draft.* — 운영값이 바뀌면 같이 고친다
     private static final int PART_SIZE_BYTES = 10 * 1024 * 1024;
@@ -46,8 +35,7 @@ class RecordCardE2eTest extends E2eTestSupport {
     private static final int THUMBNAIL_BYTES = 512;
     private static final Pattern UPLOAD_ID = Pattern.compile("(?:^|&)uploadId=([^&]+)");
 
-    private final LocalDateTime trackStartAt = LocalDateTime.now(APP_ZONE)
-            .minusSeconds((long) POINT_COUNT * SECONDS_PER_STEP);
+    private final LocalDateTime trackStartAt = LocalDateTime.now(APP_ZONE).minusSeconds(150);
 
     @Test
     @DisplayName("작성 요청 → 사진 업로드 → 확정으로 카드와 사진 행이 생기고, 같은 초안으로 다시 확정해도 같은 카드다")
@@ -920,25 +908,12 @@ class RecordCardE2eTest extends E2eTestSupport {
     }
 
     /**
-     * 솔로 러닝을 한 번 끝내 기록을 만들고 그 ID를 돌려준다. 카드는 기록에만 붙고 기록은 API로만 생긴다.
+     * 솔로 러닝을 세션에서 한 번 끝내 메인에 반영된 기록의 ID를 돌려준다. 카드는 기록에만 붙는다.
      * 같은 사용자가 여러 번 불러도 된다 — 끝난 뒤에는 솔로 방을 다시 열 수 있다.
      */
     private long finishSoloRun(TestUser user) {
         List<Long> before = runningRecordIds(user);
-        long runningRoomId = post("/running-rooms/solo", Map.of(), user.accessToken()).number("runningRoomId");
-        try (RunningWebSocket socket = connectMainRunningWebSocket(user.accessToken())) {
-            socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
-            socket.await("RUNNING_STARTED");
-            for (int from = 0; from < POINT_COUNT; from += BATCH_SIZE) {
-                List<Map<String, Object>> batch = new ArrayList<>();
-                for (int sequence = from; sequence < Math.min(from + BATCH_SIZE, POINT_COUNT); sequence++) {
-                    batch.add(point(sequence));
-                }
-                socket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", batch));
-            }
-            socket.send("RUNNING_FINISH", Map.of("forced", false));
-            socket.await("RUNNING_FINISHED", FINISH_TIMEOUT);
-        }
+        finishSoloRunOnSession(user, trackStartAt);
         List<Long> after = new ArrayList<>(runningRecordIds(user));
         after.removeAll(before);
         assertThat(after).as("러닝을 끝내면 기록이 하나 늘어야 한다").hasSize(1);
@@ -952,22 +927,5 @@ class RecordCardE2eTest extends E2eTestSupport {
         return records.objects("runningRecords").stream()
                 .map(record -> ((Number) record.get("runningRecordId")).longValue())
                 .toList();
-    }
-
-    private Map<String, Object> point(int sequence) {
-        Map<String, Object> point = new HashMap<>();
-        point.put("sequence", sequence);
-        point.put("latitude", START_LATITUDE + sequence * METERS_PER_STEP / METERS_PER_LATITUDE_DEGREE);
-        point.put("longitude", START_LONGITUDE);
-        point.put("altitudeMeters", 30.0);
-        point.put("accuracyMeters", 5.0);
-        point.put("speedMetersPerSecond", METERS_PER_STEP / SECONDS_PER_STEP);
-        point.put("headingDegrees", 0.0);
-        point.put("cadenceSpm", 170);
-        point.put("currentPaceSecondsPerKm", 400);
-        point.put("pauseSegment", 0);
-        point.put("recordedAt", trackStartAt.plusSeconds((long) sequence * SECONDS_PER_STEP)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-        return point;
     }
 }

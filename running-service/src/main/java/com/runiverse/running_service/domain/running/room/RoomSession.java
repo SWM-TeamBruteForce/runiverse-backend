@@ -43,16 +43,6 @@ public class RoomSession {
         this.leaveCount = leaveCount.increase();
     }
 
-    // 완주로 자리를 비움 — 이탈이 아니므로 leave_count를 올리지 않는다
-    void finish() {
-        this.connected = false;
-    }
-
-    // 다시 들어옴 — 세션을 새로 만들지 않고 되살린다
-    void rejoin() {
-        this.connected = true;
-    }
-
     // 새 신청으로 이 방에 다시 배정됨 — 행을 되살리고 신청만 갈아 끼운다
     void reassign(RunningPlayerId runningPlayerId) {
         this.runningPlayerId = runningPlayerId;

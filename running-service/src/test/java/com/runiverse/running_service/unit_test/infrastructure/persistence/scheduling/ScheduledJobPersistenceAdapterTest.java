@@ -8,7 +8,6 @@ import com.runiverse.running_service.infrastructure.persistence.scheduling.Sched
 import com.runiverse.running_service.infrastructure.persistence.scheduling.ScheduledJobPersistenceAdapter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
-import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +20,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,7 +28,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -98,7 +95,7 @@ class ScheduledJobPersistenceAdapterTest {
     @DisplayName("다시 건 예약은 대상으로 찾지 않고 새 행으로 넣는다")
     void insertsRetryWithoutLookup() {
         // given -> 같은 대상의 실행된 행이 이미 있다. save()처럼 찾으면 그 행을 돌려받아 다시 걸리지 않는다
-        ScheduledJob retry = ScheduledJob.reserve(ScheduledJobType.RUNNING_FORCE_FINISH, ROOM_ID,
+        ScheduledJob retry = ScheduledJob.reserve(ScheduledJobType.MATCH_CLOSE, ROOM_ID,
                 EXECUTE_AT.plusMinutes(1));
 
         // when
@@ -193,25 +190,6 @@ class ScheduledJobPersistenceAdapterTest {
                     assertThat(job.getExecuteAt()).isEqualTo(EXECUTE_AT);
                     assertThat(job.getTarget().idAsLong()).isEqualTo(ROOM_ID);
                 });
-    }
-
-    @Test
-    @DisplayName("예약을 거두면 대상의 그 종류 미실행 예약만 실행됨으로 적는다")
-    void cancelsPendingJobsOfTarget() {
-        // given
-        Query update = mock(Query.class);
-        given(entityManager.createQuery(anyString())).willReturn(update);
-        given(update.setParameter(anyString(), any())).willReturn(update);
-        Set<ScheduledJobType> types = Set.of(ScheduledJobType.RUNNING_START);
-
-        // when
-        scheduledJobPersistenceAdapter.cancel(types, ROOM_ID, EXECUTE_AT);
-
-        // then -> target_id는 문자열 컬럼이다. 시각은 DB now()(UTC)가 아니라 받은 값을 쓴다
-        verify(update).setParameter("types", types);
-        verify(update).setParameter("targetId", "125");
-        verify(update).setParameter("cancelledAt", EXECUTE_AT);
-        verify(update).executeUpdate();
     }
 
     private void givenQueryResult(Stream<ScheduledJobJpaEntity> result) {
