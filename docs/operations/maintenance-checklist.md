@@ -123,6 +123,17 @@
     SELECT has_table_privilege('<앱 DB 계정>', 'saga_instances', 'INSERT');
     ```
     되돌릴 때는 코드만 되돌린다 — 표와 넓힌 CHECK는 옛 코드에 영향이 없다. 토픽 `{env}.account-cleanup.requested`(파티션 3, 보관 7일, `delete`)와 Debezium `WRITE` `DESCRIBE`는 엔진 스위치를 `SESSION`으로 바꾸기 전에 만든다 — 스위치가 `LEGACY`면 이 토픽으로 쓰지 않는다.
+  - 2026-12-13 러닝 세션 분리 M8(옛 엔진 삭제, D-140) — 운영 · test가 남아 있으면 적용한다(둘 다 12-13에 내렸다). 코드가 러닝 셋 예약을 더 걸지 않고 실행기도 없어, 남은 미실행 행이 돌면 `executorOf`가 예외를 던진다.
+    1. **배포 전** — 미실행 러닝 셋을 실행됨으로 적는다. 행은 지우지 않는다(erd scheduled_jobs). 스위치가 `SESSION`이면 옛 인스턴스도 이 셋을 쓰지 않는다(D-135)
+       ```sql
+       UPDATE scheduled_jobs SET is_sent = true, sent_at = now() AT TIME ZONE 'Asia/Seoul'
+        WHERE job_type IN ('RUNNING_READY', 'RUNNING_START', 'RUNNING_FORCE_FINISH') AND is_sent = false;
+       ```
+    2. **배포 뒤 옛 인스턴스가 모두 내려간 다음** — 옛 인스턴스는 스위치 표를 읽으므로 그 전에 지우면 안 된다
+       ```sql
+       DROP TABLE IF EXISTS running_engine_switch;
+       ```
+    `ck_scheduled_job_type`은 그대로 둔다 — 러닝 셋의 실행 이력 행이 남아 있어 좁힐 수 없다. 로컬 · E2E(JPA)만 둘로 좁혀 만든다.
 - [ ] **메인 결과 리스너를 켜는 배포면 순서를 지킨다** — `kafka.consumer.running-result.enabled`(기본 꺼짐)를 켜기 전에 아래가 모두 끝나 있어야 한다(D-110). `missing-topics-fatal=true`라 토픽이 없으면 앱이 뜨지 않는다.
   1. 토픽 `{env}.running-room.result`(파티션 3 — 만든 뒤 늘리지 않는다, D-115)와 권한 — 메인 계정에 그 토픽 `READ` `DESCRIBE`, 그룹 `{env}.running-service.running-room-result` `READ`([msa/platform.md](../msa/platform.md) 「새 이름」).
   2. 위 보관 표 `inbox_archived_events`.
@@ -140,36 +151,10 @@
   2. 보관 표 `inbox_archived_events`와 진행표 `saga_instances`(위 두 항목).
   3. 설정을 켠다 — `KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED=true`. `kafka.consumer.enabled`도 켜져 있어야 뜬다.
   4. Grafana에 멈춘 탈퇴 알람(`max(runiverse.user.deletion.stalled) > 0`, 5분 지속 — [metrics-convention.md](../metrics-convention.md) 「알람」, D-127)을 건다. 다시 보내기 주기 작업은 설정 없이 늘 돈다 — 처리 중인 탈퇴가 없으면 조회만 한다.
-- [ ] **엔진 스위치(`running_engine_switch.engine`)를 바꾸는 작업이면 `MATCHED` · `STARTED` 방이 0개일 때만 바꾼다**(D-113 · D-135) — 메인은 방마다 엔진을 적지 않고 지금 스위치로 '세션이 맡은 방'을 판정한다. 확정된 방이 있을 때 바꾸면 그 방들의 나가기를 반대로 판정하고, 그 방을 돌릴 엔진이 없어진다. `MATCHING` 방은 남아 있어도 된다 — 마감하는 순간의 스위치로 갈린다.
-  1. 모든 인스턴스가 D-135가 든 버전이다 — 그 전 버전이 `SESSION`에서 마감하면 두 엔진이 같은 방을 돈다.
-  2. 아래 둘을 본다 — 방이 0, 다음 마감까지 10분 이상. 바꾼 직후 첫 SQL을 한 번 더 본다(스위치를 바꾸는 순간 마감이 겹쳤는지).
-     ```sql
-     SELECT status, count(*) FROM running_rooms WHERE status IN ('MATCHED', 'STARTED') GROUP BY status;
-     SELECT min(execute_at) - (now() AT TIME ZONE 'Asia/Seoul') FROM scheduled_jobs
-     WHERE job_type = 'MATCH_CLOSE' AND is_sent = false;
-     ```
-  3. D-135가 든 버전보다 앞으로 앱을 되돌리려면 스위치부터 `LEGACY`로 바꾼다.
-- [ ] **뛰고 있는 방이 있는가**
-  ```sql
-  SELECT status, count(*) FROM running_rooms WHERE status IN ('STARTED', 'MATCHED') GROUP BY status;
-  ```
-  - 0이면 진행한다.
-  - 0이 아니면 가능한 한 미룬다 — 러닝 트랙은 마지막 좌표부터 7시간 뒤 Redis에서 지워지고, 그 뒤 끝나는 러닝은 기록 없이 상태만 확정된다.
-- [ ] **0이 아닌데 미룰 수 없으면 러닝 키의 만료를 늘린다** — 앱 서버를 **모두 내린 뒤**, 작업을 시작하기 전에. 예상 작업 시간보다 넉넉히(기본 24시간).
-  ```bash
-  # REDISCLI_AUTH로 비밀번호를 넘긴다 — 명령줄에 적지 않는다
-  for pattern in 'running:track:*' 'running:combo:*'; do
-    redis-cli --scan --pattern "$pattern" | while read -r key; do redis-cli EXPIRE "$key" 86400 > /dev/null; done
-  done
-  ```
-  - 내리기 전에 늘리면 소용없다 — 좌표가 올 때마다, 연결이 끊길 때(`DISCONNECTED` 기록)마다 만료를 7시간으로 다시 건다. 접속을 막아도 열린 소켓과 종료 중의 끊김이 다시 건다.
-  - `running:finish-lease:*`(끝내기 임대, 30초)는 늘리지 않는다 — 늘린 만큼 그 러너의 끝내기가 막힌다.
-  - 백업(AOF · RDB 복사)으로 대신하지 않는다 — 만료가 시각으로 저장돼 되살려도 지난 키는 바로 지워진다.
-- [ ] **Redis 서버를 바꿔 끼우는 작업이면** 뛰는 방 0일 때만 한다 — 늘린 키도 새 서버로 가지 않는다([msa/platform.md](../msa/platform.md) 「Redis」).
+- [ ] **러닝 상태는 메인에 없다** — 옛 엔진을 지운 뒤(M8, D-140) 러닝 트랙 · 콤보 · 끝내기 임대 키와 강제 종료는 러닝 세션 서버의 Redis · DB에 있다. 메인을 모두 내려도 뛰는 러닝은 끊기지 않고, 결과는 Kafka에 쌓였다가 메인이 뜨면 반영된다. 세션 서버를 내리는 작업이면 세션 저장소의 점검표를 따른다.
 
 ## 뒤
 
 - [ ] 모든 인스턴스의 readiness가 UP이다 — `/api/v1/actuator/health/readiness`.
-- [ ] 밀린 강제 종료가 돌았다 — 부팅 복구가 지난 예약을 바로 실행한다. 다음 ERROR가 있으면 그 `roomId` · `userId`를 손으로 정리한다(다음 알람이 없다).
-  - `[러닝] 강제 종료 러너 처리 실패: 다시 걸기 기간 초과로 다시 하지 않음`
-- [ ] 뛰는 방이 남지 않았다 — 「전」의 SQL을 다시 돌려 작업 전보다 늘어난 `STARTED`가 없는지 본다. 남아 있으면 그 방의 `RUNNING_FORCE_FINISH` 예약이 미실행(`is_sent = false`)으로 있는지 본다.
+- [ ] 밀린 모집 마감 · 리마인더가 돌았다 — 부팅 복구가 지난 예약을 바로 실행한다. 멈춘 예약 알람(`runiverse.scheduling.jobs.stuck`)이 울리면 그 방을 손으로 정리한다 — 마감이 멈춘 방은 서버가 닫지 않는다(D-140).
+- [ ] 결과 반영이 따라잡았다 — 내려가 있던 동안 쌓인 참가자 결과를 메인 결과 리스너가 소비했는지(`kafka_consumer_fetch_manager_records_lag{topic="{env}.running-room.result"}` 0) 본다.

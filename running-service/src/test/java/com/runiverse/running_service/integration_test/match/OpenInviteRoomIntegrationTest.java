@@ -154,8 +154,8 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("예약 다섯 가지가 저장되고 마감은 시작 1분 전이다")
-    void storesFiveScheduledJobs() {
+    @DisplayName("마감 · 리마인더 예약 두 가지가 저장되고 마감은 시작 1분 전이다")
+    void storesCloseAndReminderJobs() {
         // given
         UUID userId = onboardedUser(EMAIL, NICKNAME);
 
@@ -163,13 +163,9 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
         Long roomId = open(userId).runningRoomId();
 
         // then
-        assertThat(scheduledJobStore.jobCount()).isEqualTo(5);
+        assertThat(scheduledJobStore.jobCount()).isEqualTo(2);
         assertThat(executeAtOf(ScheduledJobType.MATCH_CLOSE, roomId)).isEqualTo(START.minus(CLOSE_OFFSET));
         assertThat(executeAtOf(ScheduledJobType.RUNNING_REMINDER, roomId)).isEqualTo(START.minus(REMINDER_OFFSET));
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_READY, roomId)).isEqualTo(START.minus(READY_OFFSET));
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_START, roomId)).isEqualTo(START);
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_FORCE_FINISH, roomId))
-                .isEqualTo(START.plus(FORCE_FINISH_OFFSET));
     }
 
     @Test
@@ -183,7 +179,7 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
         assertThatThrownBy(() -> open(userId)).isInstanceOf(AlreadyRunningException.class);
 
         assertThat(runningStore.roomCount()).isEqualTo(1);
-        assertThat(scheduledJobStore.jobCount()).isEqualTo(5);
+        assertThat(scheduledJobStore.jobCount()).isEqualTo(2);
     }
 
     @Test
@@ -192,7 +188,7 @@ public class OpenInviteRoomIntegrationTest extends IntegrationTestSupport {
         // given -> 활성 신청은 방 종류와 무관하게 하나다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
         new OpenSoloRoomHandler(runningStore, onboardingStore, runningStore, runningStore,
-                RoomConfirmedPublishers.legacy(),
+                RoomConfirmedPublishers.discarding(),
                 anyUser -> false)   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
                 .handle(new OpenSoloRoomCommand(userId));
 

@@ -1,7 +1,6 @@
 package com.runiverse.running_service.unit_test.match.application;
 
 import com.github.f4b6a3.uuid.UuidCreator;
-import com.runiverse.running_service.application.common.port.out.CancelScheduledJobsPort;
 import com.runiverse.running_service.application.match.command.close.CloseMatchingCommand;
 import com.runiverse.running_service.application.match.command.close.CloseMatchingHandler;
 import com.runiverse.running_service.application.match.common.MatchPushRequester;
@@ -13,16 +12,13 @@ import com.runiverse.running_service.application.match.port.out.MatchStreamEvent
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
 import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
-import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
 import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
-import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,21 +75,13 @@ class CloseMatchingHandlerTest {
     @Mock
     private RoomConfirmedPublisher roomConfirmedPublisher;
 
-    @Mock
-    private LoadRunningEnginePort loadRunningEnginePort;
-
-    @Mock
-    private CancelScheduledJobsPort cancelScheduledJobsPort;
-
     private CloseMatchingHandler closeMatchingHandler;
 
     @BeforeEach
     void setUp() {
         closeMatchingHandler = new CloseMatchingHandler(
                 lockMatchRoomPort, updateMatchRoomPort, roomInfoAssembler, matchPushRequester, eventPublisher,
-                roomConfirmedPublisher, loadRunningEnginePort, cancelScheduledJobsPort);
-        // 지금 운영 기본값 — 엔진을 가르는 테스트만 세션으로 바꾼다. 확정하지 않고 빠지는 케이스도 있어 lenient다
-        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.LEGACY);
+                roomConfirmedPublisher);
     }
 
     @Test
@@ -240,10 +228,9 @@ class CloseMatchingHandlerTest {
     }
 
     @Test
-    @DisplayName("세션 엔진이면 확정한 방을 저장한 뒤 방 확정 아웃박스에 넘기고, 만들 때 건 러닝 예약 셋만 거둔다 — 세션이 건다(D-135)")
-    void publishesRoomConfirmedOnSession() {
+    @DisplayName("확정한 방을 저장한 뒤 방 확정 아웃박스에 넘긴다")
+    void publishesRoomConfirmed() {
         // given -> 마감과 같은 트랜잭션이라 확정된 상태(MATCHED)의 방이 넘어가야 한다
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
         RunningRoom room = room(RunningRoomStatus.MATCHING, 3);
         givenRoom(room);
         given(roomConfirmedPublisher.publish(room)).willReturn(true);
@@ -251,62 +238,15 @@ class CloseMatchingHandlerTest {
         // when
         closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
 
-        // then -> 리마인더(RUNNING_REMINDER)는 메인에 남는다
-        InOrder inOrder = inOrder(updateMatchRoomPort, roomConfirmedPublisher, cancelScheduledJobsPort);
+        // then
+        InOrder inOrder = inOrder(updateMatchRoomPort, roomConfirmedPublisher);
         inOrder.verify(updateMatchRoomPort).update(room);
         inOrder.verify(roomConfirmedPublisher).publish(room);
-        inOrder.verify(cancelScheduledJobsPort).cancel(eq(Set.of(ScheduledJobType.RUNNING_READY,
-                ScheduledJobType.RUNNING_START, ScheduledJobType.RUNNING_FORCE_FINISH)), eq(ROOM_ID),
-                any(LocalDateTime.class));
         assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
     }
 
     @Test
-    @DisplayName("세션 엔진이어도 방 확정을 쓰지 못했으면 러닝 예약을 남긴다 — 세션이 모르는 방은 메인 강제 종료가 정리한다")
-    void keepsRunningJobsWhenNotPublished() {
-        // given -> 실을 참가자를 하나도 못 읽었다
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
-        RunningRoom room = room(RunningRoomStatus.MATCHING, 3);
-        givenRoom(room);
-        given(roomConfirmedPublisher.publish(room)).willReturn(false);
-
-        // when
-        closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
-
-        // then
-        verifyNoInteractions(cancelScheduledJobsPort);
-    }
-
-    @Test
-    @DisplayName("옛 엔진이면 만들 때 건 예약을 건드리지 않고 방 확정도 쓰지 않는다")
-    void keepsRunningJobsOnLegacy() {
-        // given
-        RunningRoom room = room(RunningRoomStatus.MATCHING, 3);
-        givenRoom(room);
-
-        // when
-        closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
-
-        // then
-        verify(updateMatchRoomPort).update(room);
-        verifyNoInteractions(roomConfirmedPublisher, cancelScheduledJobsPort);
-    }
-
-    @Test
-    @DisplayName("엔진 스위치는 마감할 때 한 번만 읽는다")
-    void readsEngineOnce() {
-        // given
-        givenRoom(room(RunningRoomStatus.MATCHING, 3));
-
-        // when
-        closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
-
-        // then
-        verify(loadRunningEnginePort).load();
-    }
-
-    @Test
-    @DisplayName("이미 확정된 방이 다시 깨도 방 확정 · 러닝 예약을 다시 건드리지 않고 스위치도 읽지 않는다")
+    @DisplayName("이미 확정된 방이 다시 깨도 방 확정을 다시 쓰지 않는다")
     void skipsRoomConfirmedOnAlreadyClosedRoom() {
         // given -> 예약이 두 번 깨도 세션에는 한 번만 간다
         givenRoom(room(RunningRoomStatus.MATCHED, 3));
@@ -315,8 +255,7 @@ class CloseMatchingHandlerTest {
         closeMatchingHandler.handle(new CloseMatchingCommand(ROOM_ID));
 
         // then
-        verifyNoInteractions(roomConfirmedPublisher, cancelScheduledJobsPort);
-        verify(loadRunningEnginePort, never()).load();
+        verifyNoInteractions(roomConfirmedPublisher);
     }
 
     private void givenRoom(RunningRoom room) {

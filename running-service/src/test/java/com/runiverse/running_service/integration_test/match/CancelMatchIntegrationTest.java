@@ -21,6 +21,7 @@ import com.runiverse.running_service.application.match.common.RoomChatPushReques
 import com.runiverse.running_service.application.match.common.RoomInfoAssembler;
 import com.runiverse.running_service.application.match.exception.ActiveMatchNotFoundException;
 import com.runiverse.running_service.application.match.exception.MatchAlreadyStartedException;
+import com.runiverse.running_service.application.match.exception.MatchLeaveUnavailableException;
 import com.runiverse.running_service.application.match.exception.MatchCooldownException;
 import com.runiverse.running_service.application.match.port.out.MatchEventType;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
@@ -41,7 +42,6 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.infrastructure.sse.MatchRoomMemberRegistry;
 import com.runiverse.running_service.infrastructure.sse.MatchStreamRegistryAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
-import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchStore;
@@ -165,8 +165,7 @@ public class CancelMatchIntegrationTest extends IntegrationTestSupport {
                 MATCH_PROPERTIES,
                 roomInfoAssembler,
                 roomChatPresenceWriter,
-                eventPublisher,
-                new FakeRunningEngineSwitch()   // LoadRunningEnginePort — 옛 엔진(세션 방 막기는 단위 테스트가 본다)
+                eventPublisher
         );
     }
 
@@ -268,47 +267,21 @@ public class CancelMatchIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("마감 뒤 둘 이상 남은 방을 나가면 제재가 걸려 재신청이 막힌다")
-    void leavingAfterCloseIsPenalized() {
+    @DisplayName("확정된 방(MATCHED)은 나갈 수 없고 인원 · 상태가 그대로다 — 확정 때 세션에 넘어갔다")
+    void rejectsLeavingConfirmedRoom() {
         // given -> 마감(시작 10분 전)이 지나 확정된 2인 방이다
         UUID stayerId = onboardedUser();
         UUID leaverId = onboardedUser();
         Long runningRoomId = givenMatchedRoom(List.of(stayerId, leaverId));
-        RecordingMatchStreamConnection stayerConnection = connect(stayerId, runningRoomId);
 
-        // when
-        cancel(leaverId);
-
-        // then -> 혼자 남아도 방은 취소하지 않는다
-        assertThat(playerOf(leaverId, runningRoomId).getStatus())
-                .isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
-        assertThat(matchCooldownStore.until(new UserId(leaverId))).isPresent();
+        // when & then -> 이탈은 세션 대기실이 받는다
+        assertThatThrownBy(() -> cancel(leaverId))
+                .isInstanceOf(MatchLeaveUnavailableException.class);
+        assertThat(playerOf(leaverId, runningRoomId).getStatus()).isEqualTo(RunningPlayerStatus.JOINED);
+        assertThat(matchCooldownStore.until(new UserId(leaverId))).isEmpty();
         RunningRoom room = runningStore.findRoom(runningRoomId).orElseThrow();
         assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
-        assertThat(room.getPlayerCount().current()).isEqualTo(1);
-        assertThat(lastRoomOf(stayerConnection).players())
-                .extracting(RoomInfo.RoomPlayer::userId)
-                .containsExactly(stayerId);
-        assertThatThrownBy(() -> apply(leaverId))
-                .isInstanceOf(MatchCooldownException.class);
-    }
-
-    @Test
-    @DisplayName("마감 뒤라도 혼자 남은 방을 나가는 것은 제재하지 않는다")
-    void leavingSoloLeftRoomIsNotPenalized() {
-        // given -> 혼자 확정된 방이다. 손해를 보는 상대가 없다
-        UUID userId = onboardedUser();
-        Long runningRoomId = givenMatchedRoom(List.of(userId));
-
-        // when
-        cancel(userId);
-
-        // then
-        assertThat(playerOf(userId, runningRoomId).getStatus())
-                .isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
-        assertThat(matchCooldownStore.until(new UserId(userId))).isEmpty();
-        assertThat(runningStore.findRoom(runningRoomId).orElseThrow().getStatus())
-                .isEqualTo(RunningRoomStatus.CANCELLED);
+        assertThat(room.getPlayerCount().current()).isEqualTo(2);
     }
 
     @Test

@@ -1,15 +1,9 @@
 package com.runiverse.running_service.integration_test.fake;
 
-import com.runiverse.running_service.application.running.port.out.CreateRunningRecordPort;
-import com.runiverse.running_service.application.running.port.out.ExistsRunningRecordPort;
 import com.runiverse.running_service.application.running.port.out.LoadRecentRunningPacesPort;
-import com.runiverse.running_service.application.running.port.out.LoadRecordedRoutesPort;
-import com.runiverse.running_service.application.running.port.out.RecordedRoute;
-import com.runiverse.running_service.application.running.port.out.RecordedSplitTime;
 import com.runiverse.running_service.application.running.port.out.RecentRunningPace;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.record.RunningRecord;
-import com.runiverse.running_service.domain.running.room.vo.RunningRoomId;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,9 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-// RunningRecordPersistenceAdapter를 대신한다
-public class InMemoryRunningRecordStore implements CreateRunningRecordPort, ExistsRunningRecordPort,
-        LoadRecentRunningPacesPort, LoadRecordedRoutesPort {
+// RunningRecordPersistenceAdapter를 대신한다 — 기록은 세션 결과가 메인 사본에 넣는다. 테스트는 create로 미리 채운다
+public class InMemoryRunningRecordStore implements LoadRecentRunningPacesPort {
 
     private record Key(Long runningRoomId, UUID userId) {
 
@@ -30,7 +23,6 @@ public class InMemoryRunningRecordStore implements CreateRunningRecordPort, Exis
 
     private final Map<Key, RunningRecord> records = new LinkedHashMap<>();
 
-    @Override
     public void create(RunningRecord record) {
         if (!record.isNew()) {
             throw new IllegalStateException("이미 저장된 기록이다 — 기록은 write-once다");
@@ -58,32 +50,6 @@ public class InMemoryRunningRecordStore implements CreateRunningRecordPort, Exis
                 .limit(limit)
                 .map(record -> new RecentRunningPace(
                         record.getTotalDistance().meters(), record.getTotalDuration().seconds()))
-                .toList();
-    }
-
-    @Override
-    public boolean existsInRoom(RunningRoomId runningRoomId) {
-        return records.keySet().stream()
-                .anyMatch(key -> key.runningRoomId().equals(runningRoomId.value()));
-    }
-
-    @Override
-    public List<RecordedRoute> loadRoutes(Long runningRoomId) {
-        return records.values().stream()
-                .filter(record -> record.getRunningRoomId().value().equals(runningRoomId))
-                .map(record -> new RecordedRoute(
-                        record.getUserId().value(),
-                        record.getSegments().stream()
-                                .map(segment -> segment.getRoutePolyline().value())
-                                .toList(),
-                        record.getSplits().stream()
-                                .map(split -> new RecordedSplitTime(
-                                        split.getSegmentNumber().value(),
-                                        split.getRouteRange().startIndex(),
-                                        split.getRouteRange().endIndex(),
-                                        split.getPeriod().startAt(),
-                                        split.getPeriod().endAt()))
-                                .toList()))
                 .toList();
     }
 

@@ -1,6 +1,5 @@
 package com.runiverse.running_service.infrastructure.persistence.scheduling;
 
-import com.runiverse.running_service.application.common.port.out.CancelScheduledJobsPort;
 import com.runiverse.running_service.application.scheduling.port.out.CountStuckJobsPort;
 import com.runiverse.running_service.application.scheduling.port.out.LoadOverdueJobsPort;
 import com.runiverse.running_service.application.scheduling.port.out.LoadPendingJobsPort;
@@ -11,7 +10,6 @@ import com.runiverse.running_service.application.scheduling.port.out.UpdateSched
 import com.runiverse.running_service.domain.scheduling.ScheduledJob;
 import com.runiverse.running_service.domain.scheduling.vo.JobTarget;
 import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobId;
-import com.runiverse.running_service.domain.scheduling.vo.ScheduledJobType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -22,13 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
 public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
         LoadPendingJobsPort, LockScheduledJobPort, UpdateScheduledJobPort, LoadOverdueJobsPort, RecordJobFailurePort,
-        CountStuckJobsPort, CancelScheduledJobsPort {
+        CountStuckJobsPort {
 
     private final EntityManager entityManager;
 
@@ -140,21 +137,6 @@ public class ScheduledJobPersistenceAdapter implements SaveScheduledJobPort,
                         """, Long.class)
                 .setParameter("maxFailures", maxFailures)
                 .getSingleResult();
-    }
-
-    // 실행이 그 행을 잠그고 있으면 기다렸다가 다시 본다 — 잠긴 행을 건너뛰면 그 실행이 뒤이어 돈다.
-    // 종류를 거르지 않으면 같은 방의 리마인더까지 막는다
-    @Override
-    public void cancel(Set<ScheduledJobType> types, Long targetId, LocalDateTime cancelledAt) {
-        entityManager.createQuery("""
-                        UPDATE ScheduledJobJpaEntity job
-                        SET job.sent = TRUE, job.sentAt = :cancelledAt
-                        WHERE job.jobType IN :types AND job.targetId = :targetId AND job.sent = FALSE
-                        """)
-                .setParameter("cancelledAt", cancelledAt)
-                .setParameter("types", types)
-                .setParameter("targetId", String.valueOf(targetId))
-                .executeUpdate();
     }
 
     private Optional<ScheduledJob> findBy(JobTarget target) {

@@ -4,14 +4,12 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.match.port.out.MatchStreamEvent;
 import com.runiverse.running_service.application.match.port.out.RoomChat;
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
-import com.runiverse.running_service.application.match.port.out.RunningReady;
 import com.runiverse.running_service.domain.running.room.vo.RoomInvitationStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomChatType;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import com.runiverse.running_service.legacy.v1_1.match.response.LegacyRoomInfoResponse;
 import com.runiverse.running_service.legacy.v1_1.match.sse.LegacySseMatchStreamConnection;
-import com.runiverse.running_service.presentation.match.response.RunningReadyResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -105,18 +103,6 @@ class LegacySseMatchStreamConnectionTest {
         JsonNode json = JSON.valueToTree(body(sent));
         assertThat(json.has("startsInMs")).isFalse();
         assertThat(json.has("invitations")).isFalse();
-    }
-
-    @Test
-    @DisplayName("곧 시작 통지는 이름·data 모두 1.2.0과 같다")
-    void runningReadyIsUnchanged() throws Exception {
-        // when
-        connection.send(MatchStreamEvent.runningReady(new RunningReady(ROOM_ID, START, 30_000L)));
-
-        // then
-        Set<SseEmitter.DataWithMediaType> sent = sent();
-        assertThat(eventName(sent)).isEqualTo("RUNNING_READY");
-        assertThat(body(sent)).isEqualTo(new RunningReadyResponse(ROOM_ID, START, 30_000L));
     }
 
     @Test

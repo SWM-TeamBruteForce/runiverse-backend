@@ -3,7 +3,7 @@ package com.runiverse.running_service.unit_test.running.application;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.domain.recordcard.vo.RecordCardActivityType;
 import com.runiverse.running_service.application.recordcard.port.out.GenerateRecordCardViewUrlPort;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.port.out.LoadMyRunningRecordsPort;
 import com.runiverse.running_service.application.running.port.out.LoadSegmentPolylinesPort;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;

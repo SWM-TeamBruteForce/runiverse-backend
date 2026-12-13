@@ -1,41 +1,28 @@
 package com.runiverse.running_service.integration_test.running;
 
-import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
-import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.auth.command.signup.SignUpCommand;
 import com.runiverse.running_service.application.auth.command.signup.SignUpHandler;
-import com.runiverse.running_service.application.running.command.finish.FinishRunningCommand;
-import com.runiverse.running_service.application.running.command.finish.FinishRunningHandler;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningFinishJudge;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningLocationCommand;
-import com.runiverse.running_service.application.running.command.location.UpdateRunningLocationHandler;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomCommand;
 import com.runiverse.running_service.application.running.command.solo.OpenSoloRoomHandler;
-import com.runiverse.running_service.application.running.command.start.StartRunningCommand;
-import com.runiverse.running_service.application.running.command.start.StartRunningHandler;
-import com.runiverse.running_service.application.running.common.LiveRunningStatusChanger;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
-import com.runiverse.running_service.application.running.common.RunningFinisher;
-import com.runiverse.running_service.application.running.common.RunningAvgPaceRecalculator;
-import com.runiverse.running_service.application.running.common.RunningFinishSteps;
+import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;
-import com.runiverse.running_service.application.running.port.out.TrackPoint;
 import com.runiverse.running_service.application.running.query.split.GetRunningSplitResultsHandler;
 import com.runiverse.running_service.application.running.query.split.GetRunningSplitResultsQuery;
 import com.runiverse.running_service.application.running.query.split.GetRunningSplitResultsResult;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingCommand;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingHandler;
 import com.runiverse.running_service.domain.common.vo.UserId;
+import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
 import com.runiverse.running_service.domain.running.record.RunningRecord;
-import com.runiverse.running_service.infrastructure.metrics.running.RunningMetricAdapter;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryPlayerProfileStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryRunningResultStore;
 import com.runiverse.running_service.integration_test.fake.RoomConfirmedPublishers;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,11 +31,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static com.runiverse.running_service.support.TrackFilterFixtures.DEFAULT_PROPERTIES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -63,22 +48,19 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
     private static final String OTHER_NICKNAME = "구경꾼";
     private static final int AVG_PACE = 330;
     private static final BigDecimal WEIGHT = new BigDecimal("70.0");
-    private static final LocalDateTime TRACK_START = LocalDateTime.of(2026, 8, 27, 19, 0, 0);
-    private static final double METERS_PER_DEGREE = Math.toRadians(1) * 6_371_008.8;
+    private static final LocalDateTime RECORD_START = LocalDateTime.of(2026, 8, 27, 19, 0, 0);
+    // 약 990m — 10m 구간 99개
+    private static final int SPLIT_COUNT = 99;
     private static final double PRECISION = 1e-5;
-    private static final int SPLIT_DISTANCE = 10;
 
     // 조기 종료 제재로 매칭 신청이 막히는 기간 — 이 테스트의 주제는 아니다
     private static final Duration COOLDOWN = Duration.ofMinutes(20);
     private static final RunningFinishProperties PROPERTIES = new RunningFinishProperties(
-            0.8, SPLIT_DISTANCE, 100, 60, 3.0, COOLDOWN);
+            RECORD_SPLIT_DISTANCE, COOLDOWN);
 
     private SignUpHandler signUpHandler;
     private CompleteOnboardingHandler completeOnboardingHandler;
     private OpenSoloRoomHandler openSoloRoomHandler;
-    private StartRunningHandler startRunningHandler;
-    private UpdateRunningLocationHandler updateRunningLocationHandler;
-    private FinishRunningHandler finishRunningHandler;
     private GetRunningSplitResultsHandler handler;
 
     @BeforeEach
@@ -88,43 +70,8 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 userStore, onboardingStore, onboardingStore, onboardingStore);
         openSoloRoomHandler = new OpenSoloRoomHandler(
                 runningStore, onboardingStore, runningStore, runningStore,
-                RoomConfirmedPublishers.legacy(),
+                RoomConfirmedPublishers.discarding(),
                 anyUser -> false);   // CheckAccountDeletingPort — 탈퇴 처리 중인 사용자가 없다
-        startRunningHandler = new StartRunningHandler(
-                runningStore, runningStore, runningStore, runningStore);
-        RunningFinisher runningFinisher = new RunningFinisher(
-                finishLeaseStore, // FinishLeasePort
-                new RunningFinishSteps(
-                        runningStore, // LockRunningRoomPort
-                        runningStore, // LockRunningPlayerPort
-                        runningTrackStore, // LoadRunningTrackPort
-                        onboardingStore, // LoadUserWeightPort
-                        runningRecordStore, // CreateRunningRecordPort
-                        runningStore, // UpdateRunningPlayerPort
-                        runningTrackStore, // DeleteRunningTrackPort
-                        runningStore, // ExistsRunningPlayerPort
-                        runningStore, // UpdateRunningRoomPort
-                        (userId, cooldown) -> { }, // StartMatchCooldownPort
-                        runningRecordStore, // ExistsRunningRecordPort
-                        new RunningAvgPaceRecalculator(runningRecordStore, onboardingStore),
-                        new LiveRunningStatusChanger( liveRunningStatusStore, runningDistanceStore, runningProgressPublisher), // LiveRunningStatusChanger
-                        newRunningComboArchiver(), // RunningComboArchiver
-                        runningComboStore, // MarkRunningComboFinishedPort
-                        event -> { }, // ApplicationEventPublisher
-                        PROPERTIES, // RunningFinishProperties
-                        DEFAULT_PROPERTIES, // TrackFilterProperties
-                        new RunningMetricAdapter(new SimpleMeterRegistry())), // RecordRunningMetricPort
-                gpsTrackUploader, // SaveGpsTrackPort
-                weatherProvider, // LoadWeatherPort
-                PROPERTIES, // RunningFinishProperties
-                new RunningMetricAdapter(new SimpleMeterRegistry()));
-        updateRunningLocationHandler = new UpdateRunningLocationHandler(
-                runningTrackStore, runningDistanceStore, runningDistanceStore,
-                liveRunningStatusStore, liveRunningStatusStore,
-                runningProgressPublisher, newUpdateRunningComboJudge(),
-                new UpdateRunningFinishJudge(runningFinisher),
-                DEFAULT_PROPERTIES);
-        finishRunningHandler = new FinishRunningHandler(runningFinisher);
 
         InMemoryRunningResultStore resultStore =
                 new InMemoryRunningResultStore(runningStore, runningRecordStore);
@@ -135,14 +82,14 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 resultStore,                                                     // LoadRunningSplitsPort
                 new InMemoryPlayerProfileStore(userStore, onboardingStore),       // LoadPlayerProfilesPort
                 new FakeViewUrlGenerator(),                                       // GenerateViewUrlPort
-                new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),        // 옛 엔진
+                new SessionRoomStartPolicy(),
                 PROPERTIES);
     }
 
     @Test
     @DisplayName("완주하면 저장된 구간 수만큼 비교표가 나온다")
     void 구간이_모두_실린다() {
-        // given -> 약 990m를 뛰었다. 10m 구간이라 99개가 저장된다
+        // given -> 약 990m를 뛴 결과가 세션에서 왔다. 10m 구간이라 99개가 저장된다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
         Long runningRoomId = finishedRunning(userId);
         RunningRecord record = runningRecordStore.find(runningRoomId, new UserId(userId))
@@ -153,11 +100,11 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                 handler.handle(new GetRunningSplitResultsQuery(runningRoomId, userId));
 
         // then
-        assertThat(result.splitDistanceMeters()).isEqualTo(SPLIT_DISTANCE);
+        assertThat(result.splitDistanceMeters()).isEqualTo(RECORD_SPLIT_DISTANCE);
         assertThat(result.totalDistanceMeters()).isEqualTo(record.getTotalDistance().meters());
         assertThat(result.startedAt()).isEqualTo(record.getPeriod().startAt());
         assertThat(result.finishedAt()).isEqualTo(record.getPeriod().endAt());
-        assertThat(result.splits()).hasSize(record.getSplits().size());
+        assertThat(result.splits()).hasSize(SPLIT_COUNT);
         assertThat(result.players()).hasSize(1);
         assertThat(result.players().get(0).isMe()).isTrue();
     }
@@ -206,14 +153,14 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
                     .isCloseTo(current.get(0).longitude(), within(PRECISION));
         }
         // 북쪽으로만 달렸으므로 첫 구간의 출발점은 시작 좌표다
-        assertThat(splits.get(0).routes().get(0).latitude()).isCloseTo(37.5, within(PRECISION));
-        assertThat(splits.get(0).routes().get(0).longitude()).isCloseTo(127.0, within(PRECISION));
+        assertThat(splits.get(0).routes().get(0).latitude()).isCloseTo(RECORD_START_LATITUDE, within(PRECISION));
+        assertThat(splits.get(0).routes().get(0).longitude()).isCloseTo(RECORD_LONGITUDE, within(PRECISION));
     }
 
     @Test
-    @DisplayName("10m 구간의 고도 변화는 null이다 -> 노이즈 임계값을 넘는 표본이 없다")
+    @DisplayName("고도를 재지 못한 기록이면 10m 구간의 고도 변화는 null이다")
     void 고도_변화는_null이다() {
-        // given -> 고도를 싣지 않은 좌표로 뛰었다(단말이 고도를 못 재는 경우)
+        // given -> 단말이 고도를 못 재서 세션이 구간 고도 변화를 비워 보냈다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
         Long runningRoomId = finishedRunning(userId);
 
@@ -228,12 +175,11 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
     }
 
     @Test
-    @DisplayName("아직 뛰는 중이면 최상위가 null이고 구간이 비어 있다")
-    void 뛰는_중이면_비어_있다() {
-        // given -> RUNNING_START까지만 했다
+    @DisplayName("시작했지만 결과가 아직 오지 않았으면 최상위가 null이고 구간이 비어 있다")
+    void 결과가_오기_전이면_비어_있다() {
+        // given -> 솔로 방은 여는 시각이 곧 시작이다. 세션이 결과를 보내기 전이다
         UUID userId = onboardedUser(EMAIL, NICKNAME);
-        Long runningRoomId = startedRunning(userId);
-        runFor(userId, runningRoomId, 400);
+        Long runningRoomId = openedSoloRoom(userId);
 
         // when
         GetRunningSplitResultsResult result =
@@ -281,27 +227,15 @@ public class GetRunningSplitResultsIntegrationTest extends IntegrationTestSuppor
         return userId;
     }
 
-    private Long startedRunning(UUID userId) {
-        Long runningRoomId = openSoloRoomHandler.handle(
-                new OpenSoloRoomCommand(userId)).runningRoomId();
-        startRunningHandler.handle(new StartRunningCommand(userId, runningRoomId));
-        return runningRoomId;
+    private Long openedSoloRoom(UUID userId) {
+        return openSoloRoomHandler.handle(new OpenSoloRoomCommand(userId)).runningRoomId();
     }
 
+    // 솔로 방을 열고 세션이 보낸 완주 결과를 반영한다
     private Long finishedRunning(UUID userId) {
-        Long runningRoomId = startedRunning(userId);
-        runFor(userId, runningRoomId, 400);
-        finishRunningHandler.handle(new FinishRunningCommand(runningRoomId, userId, false));
+        Long runningRoomId = openedSoloRoom(userId);
+        applySessionResult(runningRoomId, userId, RunningPlayerStatus.COMPLETED,
+                northwardRecord(runningRoomId, userId, RECORD_START, SPLIT_COUNT), RunningRoomStatus.FINISHED);
         return runningRoomId;
-    }
-
-    private void runFor(UUID userId, Long runningRoomId, int count) {
-        List<TrackPoint> points = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            points.add(new TrackPoint(i, 37.5 + i * 2.5 / METERS_PER_DEGREE, 127.0,
-                    null, 5.0, null, null, 168, null, TRACK_START.plusSeconds(i), 0));
-        }
-        updateRunningLocationHandler.handle(
-                new UpdateRunningLocationCommand(userId, runningRoomId, null, points));
     }
 }

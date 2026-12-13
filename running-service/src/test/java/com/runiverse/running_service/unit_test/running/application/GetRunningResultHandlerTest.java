@@ -1,13 +1,12 @@
 package com.runiverse.running_service.unit_test.running.application;
 
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.application.running.common.SessionRoomStartPolicy;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.port.out.LoadPlayerProfilesPort;
 import com.runiverse.running_service.application.common.port.out.PlayerProfile;
-import com.runiverse.running_service.application.running.common.BoundaryPoint;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.application.running.port.out.RoutePoint;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.exception.NotRoomPlayerException;
 import com.runiverse.running_service.application.running.exception.RunningResultNotFoundException;
 import com.runiverse.running_service.application.running.port.out.LoadRunningResultPlayersPort;
@@ -79,7 +78,7 @@ public class GetRunningResultHandlerTest {
                 loadRunningResultRecordPort,
                 loadPlayerProfilesPort,
                 generateViewUrlPort,
-                new SessionRoomStartPolicy(() -> RunningEngine.SESSION));
+                new SessionRoomStartPolicy());
     }
 
     @Test
@@ -352,14 +351,14 @@ public class GetRunningResultHandlerTest {
 
     private String polyline() {
         return PolylineEncoder.encode(List.of(
-                new BoundaryPoint(0, 35.1795543, 129.0756416, STARTED_AT, 0, 0),
-                new BoundaryPoint(10, 35.1796012, 129.0757104, STARTED_AT, 0, 1)));
+                new RoutePoint(35.1795543, 129.0756416),
+                new RoutePoint(35.1796012, 129.0757104)));
     }
 
     // 재개 뒤 조각 — 점 하나뿐이다(끊긴 곳에 걸친 구간만 가리킨다)
     private String resumedPolyline() {
         return PolylineEncoder.encode(List.of(
-                new BoundaryPoint(20, 35.1801230, 129.0762011, FINISHED_AT, 0, 2)));
+                new RoutePoint(35.1801230, 129.0762011)));
     }
 
     private GetRunningResultsResult.Player playerOf(GetRunningResultsResult result, UUID userId) {

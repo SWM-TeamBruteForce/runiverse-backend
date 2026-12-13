@@ -8,7 +8,7 @@ import com.runiverse.running_service.application.recordcard.exception.RecordCard
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailHandler;
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailQuery;
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailResult;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingCommand;
 import com.runiverse.running_service.application.user.command.onboarding.CompleteOnboardingHandler;

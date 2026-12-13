@@ -29,18 +29,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다.
       - name: Checkout backend
         uses: actions/checkout@v6
-        with:
-          # 경계 검사가 기준 커밋(legacy-engine.txt의 @baseline)과 비교한다 — 이력이 다 있어야 한다
-          fetch-depth: 0
       # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
       - name: Use Maven Central mirror
         working-directory: .
         run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
-
-      # 경계 검사 3 — 새 파일이 옛 엔진(M8에 지움)을 쓰면 실패한다
-      - name: Check legacy engine boundary
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_legacy_engine.py
 
       # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
       - name: Check sync call allowlist

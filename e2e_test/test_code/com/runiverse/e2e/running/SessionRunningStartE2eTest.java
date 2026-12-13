@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +13,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 // 세션 러닝 WS의 시작(M3 1 · 2단계) — 세션에 직접 붙는다. 방은 진짜 CDC로 세션에 닿은 혼자 달리기 방이다.
 // 진행 · 콤보 · 사진 주소는 세션 Redis · S3가 붙는 다음 단계라 여기서는 DB 값만 본다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 시작 E2E 테스트")
 class SessionRunningStartE2eTest extends E2eTestSupport {
 

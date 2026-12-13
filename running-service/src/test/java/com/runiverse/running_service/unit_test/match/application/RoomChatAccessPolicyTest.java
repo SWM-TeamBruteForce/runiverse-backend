@@ -135,7 +135,7 @@ class RoomChatAccessPolicyTest {
         @EnumSource(value = RunningRoomStatus.class, names = {"STARTED", "FINISHED", "CANCELLED"})
         @DisplayName("러닝이 시작됐거나 방이 닫혔으면 배정이 남아 있어도 409다")
         void closedRoomIsConflict(RunningRoomStatus roomStatus) {
-            // given -> 시작 시각이 지나 아직 RUNNING_START 전인 JOINED도 여기서 막힌다
+            // given -> 시작 시각이 지난 JOINED도 여기서 막힌다
             givenStatus(ROOM_ID, RunningRoomType.MATCH, roomStatus);
 
             // when & then

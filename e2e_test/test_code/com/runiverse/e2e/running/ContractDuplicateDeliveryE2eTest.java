@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +17,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // Kafka는 최소 한 번 전달한다 — 같은 이벤트가 다시 와도 세션 DB에는 한 번만 반영된다.
 // 계약 픽스처를 브로커에 직접 넣어 실제 inbox SQL(ON CONFLICT)과 방 '없을 때만 넣기'를 본다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 계약 메시지 중복 전달 E2E 테스트")
 class ContractDuplicateDeliveryE2eTest extends E2eTestSupport {
 

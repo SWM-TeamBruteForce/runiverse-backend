@@ -19,7 +19,7 @@ public class MatchEventRedisAdapter implements PublishMatchEventPort {
     @Override
     public void publish(MatchStreamEvent event) {
         MatchEventMessage message = new MatchEventMessage(
-                event.type(), event.runningRoomId(), event.room(), event.ready(),
+                event.type(), event.runningRoomId(), event.room(),
                 event.chat(),
                 event.excludedUserId() == null ? null : event.excludedUserId().value());
         try {

@@ -52,7 +52,6 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.infrastructure.sse.MatchRoomMemberRegistry;
 import com.runiverse.running_service.infrastructure.sse.MatchStreamRegistryAdapter;
 import com.runiverse.running_service.integration_test.IntegrationTestSupport;
-import com.runiverse.running_service.integration_test.fake.FakeRunningEngineSwitch;
 import com.runiverse.running_service.integration_test.fake.FakeViewUrlGenerator;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchCooldownStore;
 import com.runiverse.running_service.integration_test.fake.InMemoryMatchStore;
@@ -161,7 +160,7 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
                 runningStore,        // UpdateMatchRoomPort
                 relationshipStore,   // CheckFriendPort
                 runningStore,        // LoadUserStatusPort — 친구의 지금 상태
-                inviteStartPolicy, INVITE_PROPERTIES, new SessionRoomStartPolicy(new FakeRunningEngineSwitch()),
+                inviteStartPolicy, INVITE_PROPERTIES, new SessionRoomStartPolicy(),
                 roomInfoAssembler,
                 (userId, payload) -> { },   // SendUserNotificationPort — 알림 저장은 이 테스트의 관심사가 아니다
                 eventPublisher);
@@ -181,12 +180,11 @@ public class RunningInvitationIntegrationTest extends IntegrationTestSupport {
         cancelHandler = new CancelMatchHandler(
                 runningStore, matchStore, runningStore, matchStore, runningStore, runningStore,
                 new InMemoryMatchCooldownStore(), MATCH_PROPERTIES, roomInfoAssembler, roomChatPresenceWriter,
-                eventPublisher, new FakeRunningEngineSwitch());
+                eventPublisher);
         // 모집 마감 예약이 깨워 부르는 핸들러 — 테스트는 시각을 기다리지 않고 바로 부른다
         closeHandler = new CloseMatchingHandler(
                 runningStore, runningStore, roomInfoAssembler, matchPushRequester, eventPublisher,
-                RoomConfirmedPublishers.legacy(), new FakeRunningEngineSwitch(),
-                (types, targetId, cancelledAt) -> { });   // CancelScheduledJobsPort — 옛 엔진이라 부르지 않는다
+                RoomConfirmedPublishers.discarding());
     }
 
     @Test

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -21,11 +20,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("배포 이미지 대상 1.1.x 호환 E2E 테스트")
 class LegacyV11E2eTest extends E2eTestSupport {
 
-    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     private static final Map<String, String> APP_1_1_1 = Map.of("X-App-Platform", "ANDROID", "X-App-Version", "1.1.1");
     private static final Map<String, String> APP_1_2_0 = Map.of("X-App-Platform", "ANDROID", "X-App-Version", "1.2.0");
     // 다른 매칭 E2E(내일·모레)와 한 방에 섞이지 않게 사흘 뒤를 쓴다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(3);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(3);
     private static final LocalDateTime SLOTS_SLOT = SLOT_DATE.atTime(20, 0);
     private static final LocalDateTime FLOW_SLOT = SLOT_DATE.atTime(21, 0);
     private static final int DISTANCE = 5000;

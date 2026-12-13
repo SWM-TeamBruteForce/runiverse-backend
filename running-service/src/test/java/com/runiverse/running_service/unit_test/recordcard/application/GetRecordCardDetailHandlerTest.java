@@ -11,7 +11,7 @@ import com.runiverse.running_service.application.recordcard.port.out.RecordCardD
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailHandler;
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailQuery;
 import com.runiverse.running_service.application.recordcard.query.detail.GetRecordCardDetailResult;
-import com.runiverse.running_service.application.running.common.PolylineEncoder;
+import com.runiverse.running_service.support.PolylineEncoder;
 import com.runiverse.running_service.application.running.port.out.RoutePoint;
 import com.runiverse.running_service.application.user.port.out.GenerateViewUrlPort;
 import com.runiverse.running_service.domain.common.vo.RelationLevel;

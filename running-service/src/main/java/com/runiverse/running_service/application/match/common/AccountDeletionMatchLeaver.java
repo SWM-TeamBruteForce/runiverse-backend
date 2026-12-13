@@ -22,9 +22,8 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 세션 엔진 탈퇴 접수(D-125)에서 메인 몫의 신청을 정리한다 — 모집 중(MATCHING) 방은 아직 메인 것이라 여기서 나간다.
+// 탈퇴 접수(D-125)에서 메인 몫의 신청을 정리한다 — 모집 중(MATCHING) 방은 아직 메인 것이라 여기서 나간다.
 // 확정된 방은 세션이 맡아 정리 요청(14-5)으로 정리하므로 건드리지 않는다(매칭 취소와 같은 기준).
-// 옛 엔진의 탈퇴 정산(SettleRunningForAccountDeletionHandler)과 나가는 방식은 같다 — 그쪽은 M8에 지워지고 이것이 남는다.
 // 부르는 트랜잭션(DeleteAccountHandler) 안에서 돈다
 @Component
 @RequiredArgsConstructor

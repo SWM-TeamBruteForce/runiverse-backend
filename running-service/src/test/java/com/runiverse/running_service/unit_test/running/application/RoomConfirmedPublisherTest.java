@@ -6,12 +6,10 @@ import com.runiverse.running_service.application.match.common.InviteProperties;
 import com.runiverse.running_service.application.match.common.MatchProperties;
 import com.runiverse.running_service.application.running.common.RoomConfirmedPublisher;
 import com.runiverse.running_service.application.running.common.RunningFinishProperties;
-import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.application.running.port.out.LoadUserWeightPort;
 import com.runiverse.running_service.application.running.port.out.PublishRoomConfirmedPort;
 import com.runiverse.running_service.application.running.port.out.RoomConfirmed;
 import com.runiverse.running_service.domain.common.vo.UserId;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
 import com.runiverse.running_service.domain.running.room.RunningRoom;
 import com.runiverse.running_service.domain.running.room.RunningRoom.SessionDraft;
@@ -61,10 +59,7 @@ class RoomConfirmedPublisherTest {
     private static final InviteProperties INVITE_PROPERTIES = new InviteProperties(
             Duration.ofMinutes(10), Duration.ofMinutes(1), 1_000, 42_195, 5);
     private static final RunningFinishProperties RUNNING_FINISH_PROPERTIES = new RunningFinishProperties(
-            0.8, 10, 100, 60, 3.0, Duration.ofMinutes(30));
-
-    @Mock
-    private LoadRunningEnginePort loadRunningEnginePort;
+            10, Duration.ofMinutes(30));
 
     @Mock
     private LoadUserWeightPort loadUserWeightPort;
@@ -79,32 +74,18 @@ class RoomConfirmedPublisherTest {
 
     @BeforeEach
     void setUp() {
-        publisher = new RoomConfirmedPublisher(loadRunningEnginePort, loadUserWeightPort, loadPlayerProfilesPort,
+        publisher = new RoomConfirmedPublisher(loadUserWeightPort, loadPlayerProfilesPort,
                 publishRoomConfirmedPort, MATCH_PROPERTIES, INVITE_PROPERTIES, RUNNING_FINISH_PROPERTIES);
-    }
-
-    @Test
-    @DisplayName("스위치가 LEGACY면 아무것도 읽지도 쓰지도 않는다")
-    void skipsWhenLegacy() {
-        // given -> 운영 기본값이다. 세션이 나중에 켜져도 쌓인 확정을 소비할 일이 없어야 한다
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.LEGACY);
-
-        // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
-
-        // then
-        verifyNoInteractions(loadUserWeightPort, loadPlayerProfilesPort, publishRoomConfirmedPort);
     }
 
     @Test
     @DisplayName("매칭 방은 시작 10분 전 마감 · 6시간 뒤 강제 종료 · 두 쿨다운을 싣는다")
     void publishesMatchRoom() {
         // given
-        givenSession();
         givenPlayer(ALICE, "완두콩", "profiles/a.jpg", new BigDecimal("68.5"));
 
         // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
+        publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
 
         // then
         RoomConfirmed confirmed = published();
@@ -125,11 +106,10 @@ class RoomConfirmedPublisherTest {
     @DisplayName("초대 방의 마감은 초대 오프셋(1분)으로 계산한다")
     void usesInviteCloseOffset() {
         // given
-        givenSession();
         givenPlayer(ALICE, "완두콩", null, new BigDecimal("68.5"));
 
         // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.INVITE, session(ALICE, 301L, true)));
+        publisher.publish(matchRoom(RunningRoomType.INVITE, session(ALICE, 301L, true)));
 
         // then
         RoomConfirmed confirmed = published();
@@ -141,7 +121,6 @@ class RoomConfirmedPublisherTest {
     @DisplayName("혼자 달리기는 마감 · 강제 종료 · 목표 거리가 null이고 최대 인원은 1이다")
     void publishesSoloRoomWithNulls() {
         // given
-        givenSession();
         givenPlayer(ALICE, "완두콩", null, new BigDecimal("68.5"));
         RunningRoom solo = RunningRoom.builder()
                 .runningRoomId(ROOM_ID)
@@ -154,7 +133,7 @@ class RoomConfirmedPublisherTest {
                 .build();
 
         // when
-        publisher.publishIfSession(solo);
+        publisher.publish(solo);
 
         // then
         RoomConfirmed confirmed = published();
@@ -170,11 +149,10 @@ class RoomConfirmedPublisherTest {
     @DisplayName("확정 순간 방에 남은 사람(connected)만 싣는다")
     void includesOnlyConnectedPlayers() {
         // given -> BOB은 마감 전에 나갔다. 세션 행은 남아도 확정 인원이 아니다
-        givenSession();
         givenPlayer(ALICE, "완두콩", null, new BigDecimal("68.5"));
 
         // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.MATCH,
+        publisher.publish(matchRoom(RunningRoomType.MATCH,
                 session(ALICE, 301L, true), session(BOB, 302L, false)));
 
         // then
@@ -187,7 +165,6 @@ class RoomConfirmedPublisherTest {
     @DisplayName("몸무게나 프로필을 못 읽은 사람은 빼고 나머지로 보낸다")
     void excludesPlayersWithMissingData() {
         // given -> 확정 자체를 실패시키면 방이 MATCHING에 묶인다. 빼고 보내고 ERROR로 남긴다
-        givenSession();
         given(loadPlayerProfilesPort.loadProfiles(any())).willReturn(Map.of(
                 ALICE, new PlayerProfile(ALICE, "완두콩", null, null),
                 CAROL, new PlayerProfile(CAROL, "강낭콩", null, null)));   // BOB은 프로필 없음
@@ -196,7 +173,7 @@ class RoomConfirmedPublisherTest {
         given(loadUserWeightPort.loadWeightKg(new UserId(CAROL))).willReturn(Optional.empty());   // 몸무게 없음
 
         // when
-        publisher.publishIfSession(matchRoom(RunningRoomType.MATCH,
+        publisher.publish(matchRoom(RunningRoomType.MATCH,
                 session(ALICE, 301L, true), session(BOB, 302L, true), session(CAROL, 303L, true)));
 
         // then
@@ -217,25 +194,6 @@ class RoomConfirmedPublisherTest {
         // then -> 부르는 쪽이 메인 예약을 남길지 이 답으로 정한다(D-135)
         assertThat(published).isFalse();
         verifyNoInteractions(publishRoomConfirmedPort);
-    }
-
-    @Test
-    @DisplayName("스위치를 이미 본 쪽이 부르는 publish는 스위치를 다시 읽지 않는다 — 모집 마감이 한 번 읽은 값을 쓴다(D-99)")
-    void publishDoesNotReadSwitch() {
-        // given
-        givenPlayer(ALICE, "완두콩", "profiles/a.jpg", new BigDecimal("68.5"));
-
-        // when
-        boolean published = publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
-
-        // then
-        assertThat(published).isTrue();
-        assertThat(published().runningRoomId()).isEqualTo(new RunningRoomId(ROOM_ID));
-        verifyNoInteractions(loadRunningEnginePort);
-    }
-
-    private void givenSession() {
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
     }
 
     private void givenPlayer(UUID userId, String nickname, String profileImageKey, BigDecimal weightKg) {

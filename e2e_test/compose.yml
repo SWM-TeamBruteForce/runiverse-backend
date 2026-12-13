@@ -73,11 +73,10 @@ services:
     # 로컬 브로커는 평문이라 계정 · CA가 없다(메인도 평문이면 그 검사를 건너뛴다). environment가 env_file보다 먼저다.
     # 세션의 탈퇴 정리 완료(14-6)도 받아 계정을 지운다(D-125). 두 번째 인스턴스도 이 설정을 물려받아 같은 그룹으로 나눠 받는다.
     # 음악 완료 구독도 함께 켜진다 — AI 서버가 없어 그 토픽에는 아무것도 오지 않는다
-    # 옛 엔진 구성(E2E_ENGINE=LEGACY)은 운영 기본값처럼 결과 · 정리 완료 구독을 끈다 — run-e2e.sh가 false를 넣는다
     environment: &main-kafka
       KAFKA_CONSUMER_ENABLED: "true"
-      KAFKA_CONSUMER_RUNNING_RESULT_ENABLED: ${E2E_MAIN_SESSION_LISTENERS:-true}
-      KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED: ${E2E_MAIN_SESSION_LISTENERS:-true}
+      KAFKA_CONSUMER_RUNNING_RESULT_ENABLED: "true"
+      KAFKA_CONSUMER_ACCOUNT_CLEANUP_ENABLED: "true"
       # 탈퇴 정리 다시 보내기(D-127)를 E2E 시간 안에 보게 기준 · 주기를 줄인다 — 두 번째 인스턴스도 같이 돈다
       ACCOUNT_DELETION_CLEANUP_RETRY_BASE: 5s
       ACCOUNT_DELETION_CLEANUP_RETRY_INTERVAL: 1s
@@ -205,19 +204,6 @@ services:
     ports:
       - "8000:80"
 
-  # 옛 엔진 구성의 경로 프록시 — 지금 운영 ALB처럼 러닝 WS도 메인으로 보낸다. 세션이 없어도 뜬다.
-  # E2E_ENGINE=LEGACY일 때 run-e2e.sh가 이름으로 띄운다 — 기본 실행에는 뜨지 않는다
-  proxy-legacy:
-    profiles: ["legacy"]
-    image: nginx:1.27-alpine
-    container_name: runiverse-e2e-proxy-legacy
-    volumes:
-      - ./proxy/nginx-legacy.conf:/etc/nginx/nginx.conf:ro
-    depends_on:
-      - app
-    ports:
-      - "8000:80"
-
   # ── 러닝 세션 분리 인프라 — 러닝 DB · 세션 Redis · Kafka · Connect는 기본으로 뜬다(메인 방 확정 → 세션을 E2E가 본다).
   #    값은 .env.test — compose가 --env-file로 읽는다
 
@@ -328,7 +314,7 @@ services:
       - ./kafka/register-connectors.sh:/register-connectors.sh:ro
     # 등록할 커넥터 — 옛 엔진 구성은 메인 것만(run-e2e.sh가 CONNECTORS를 넘긴다)
     environment:
-      CONNECTORS: ${E2E_CONNECTORS:-main-outbox running-outbox}
+      CONNECTORS: main-outbox running-outbox
     entrypoint: ["sh", "/register-connectors.sh"]
     depends_on:
       - connect

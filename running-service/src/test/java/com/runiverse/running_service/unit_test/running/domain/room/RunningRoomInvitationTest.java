@@ -679,43 +679,6 @@ public class RunningRoomInvitationTest {
         }
 
         @Test
-        @DisplayName("방을 취소하면 대기 중인 초대가 만료된다")
-        void cancelExpiresPending() {
-            // given
-            RunningRoom room = mixedRoom();
-
-            // when
-            room.cancel(LEFT_AT);
-
-            // then
-            assertThat(statusesOf(room, INVITEE)).containsOnly(RoomInvitationStatus.EXPIRED);
-            assertThat(room.invitationStatusOf(declined)).contains(RoomInvitationStatus.DECLINED);
-        }
-
-        @Test
-        @DisplayName("시작한 방을 취소해도 수락·거절·나감·만료는 그대로다")
-        void cancelStartedRoomKeepsAnswered() {
-            // given -> 시작한 방이라 대기 중이던 초대는 마감 때 이미 만료됐다
-            UserId expired = newUser();
-            RunningRoom room = restored(RunningRoomStatus.STARTED,
-                    List.of(connected(HOST, HOST_PLAYER), connected(MEMBER, MEMBER_PLAYER)),
-                    List.of(sent(HOST, MEMBER, RoomInvitationStatus.ACCEPTED, 1),
-                            sent(HOST, declined, RoomInvitationStatus.DECLINED, 1),
-                            sent(HOST, left, RoomInvitationStatus.LEFT, 1),
-                            sent(HOST, expired, RoomInvitationStatus.EXPIRED, 1)));
-
-            // when
-            room.cancel(START.plusMinutes(30));
-
-            // then
-            assertThat(room.getStatus()).isEqualTo(RunningRoomStatus.CANCELLED);
-            assertThat(room.invitationStatusOf(MEMBER)).contains(RoomInvitationStatus.ACCEPTED);
-            assertThat(room.invitationStatusOf(declined)).contains(RoomInvitationStatus.DECLINED);
-            assertThat(room.invitationStatusOf(left)).contains(RoomInvitationStatus.LEFT);
-            assertThat(room.invitationStatusOf(expired)).contains(RoomInvitationStatus.EXPIRED);
-        }
-
-        @Test
         @DisplayName("만료된 초대는 수락·거절·다시 초대 모두 할 수 없다")
         void expiredIsFinal() {
             // given -> 마감 뒤라 방도 더 이상 모집하지 않는다

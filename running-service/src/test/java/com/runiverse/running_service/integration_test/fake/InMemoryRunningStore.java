@@ -12,14 +12,8 @@ import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomP
 import com.runiverse.running_service.application.running.port.out.CreateRunningPlayerPort;
 import com.runiverse.running_service.application.running.port.out.CreateRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.ExistsActiveRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.ExistsRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.LoadRoomPlayerPort;
 import com.runiverse.running_service.application.running.port.out.LoadRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.LoadUserStatusPort;
-import com.runiverse.running_service.application.running.port.out.LockRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.LockRunningRoomPort;
-import com.runiverse.running_service.application.running.port.out.UpdateRunningPlayerPort;
-import com.runiverse.running_service.application.running.port.out.UpdateRunningRoomPort;
 import com.runiverse.running_service.application.running.port.out.UserStatusRow;
 import com.runiverse.running_service.domain.common.vo.UserId;
 import com.runiverse.running_service.domain.running.metric.vo.Distance;
@@ -36,7 +30,6 @@ import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,9 +41,7 @@ import java.util.stream.Stream;
 // 잠금 포트도 함께 구현하지만 단일 스레드 맵이라 실제로 잠그지는 않는다 —
 // 락 동작 자체는 여기서 검증할 수 없고, 잠긴 뒤의 판정만 본다
 public class InMemoryRunningStore implements CreateRunningPlayerPort, CreateRunningRoomPort,
-        ExistsActiveRunningPlayerPort, LoadRunningRoomPort, LockRunningRoomPort, UpdateRunningRoomPort,
-        LockRunningPlayerPort, UpdateRunningPlayerPort, LoadRoomPlayerPort,
-        ExistsRunningPlayerPort, LoadUserStatusPort,
+        ExistsActiveRunningPlayerPort, LoadRunningRoomPort, LoadUserStatusPort,
         // 실제 어댑터처럼 매칭 유스케이스의 포트도 같은 메서드로 만족시킨다
         CreateMatchApplicationPort, ExistsActiveApplicationPort,
         CreateMatchRoomPort, UpdateMatchRoomPort, LockMatchRoomPort,
@@ -124,36 +115,18 @@ public class InMemoryRunningStore implements CreateRunningPlayerPort, CreateRunn
         return loadById(runningRoomId);
     }
 
-    // 실제 어댑터처럼 세션을 거쳐 방의 활성 참가자를 user_id 순으로 찾는다 — 잠그지는 않는다
-    @Override
-    public List<RunningPlayer> lockActiveInRoom(RunningRoomId runningRoomId) {
-        return playersOf(runningRoomId)
-                .filter(RunningPlayer::isActive)
-                .sorted(Comparator.comparing(player -> player.getUserId().value()))
-                .map(player -> copyWithId(player, player.getRunningPlayerId().orElseThrow().value()))
-                .toList();
-    }
-
     // load와 같다 — 잠그지는 않는다
     @Override
     public Optional<RunningPlayer> lockInRoom(RunningRoomId runningRoomId, UserId userId) {
         return load(runningRoomId, userId);
     }
 
-    // 실제 어댑터처럼 세션을 거쳐 방의 참가자를 찾는다.
-    // deleted_at은 보지 않는다 — 이미 종료된 참가자도 찾아야 RUNNING_FINISH가 멱등이 된다
-    @Override
+    // 실제 어댑터처럼 세션을 거쳐 방의 참가자를 찾는다 — 이미 종료된 참가자도 찾는다
     public Optional<RunningPlayer> load(RunningRoomId runningRoomId, UserId userId) {
         return playersOf(runningRoomId)
                 .filter(player -> player.getUserId().equals(userId))
                 .findFirst()
                 .map(player -> copyWithId(player, player.getRunningPlayerId().orElseThrow().value()));
-    }
-
-    @Override
-    public boolean existsRunning(RunningRoomId runningRoomId) {
-        return playersOf(runningRoomId)
-                .anyMatch(player -> player.getStatus() == RunningPlayerStatus.RUNNING);
     }
 
     // 목표 거리는 방 값을 쓴다 — 솔로의 목표 없음(null)은 방에만 남는다

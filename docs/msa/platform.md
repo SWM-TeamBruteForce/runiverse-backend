@@ -230,7 +230,7 @@
 
 ## 정하지 않은 것
 
-1. **AI DB 자리** — RDS를 둘로 정해(D-48) 도표의 AI DB(MySQL)가 들어갈 자리가 없다. 후보는 AI 쪽이 운영하는 EC2 MySQL과 AI 쪽 소유 관리형 DB다. AI 쪽 CDC를 쓰면 binlog `ROW`·보관 시간과 Connect 정지 알람이 따라온다. [ai-server/architecture.md](ai-server/architecture.md)가 이 항목을 링크한다.
+1. ~~AI DB 자리~~ — **정했다 → [decisions.md](decisions.md) D-139**: AI EC2의 MySQL에 그대로 두고 우리 Connect가 binlog를 읽는다. binlog 보관 시간과 Connect 정지 알람은 남은 일이다([cdc.md](cdc.md) 「AI DB(MySQL) 커넥터」).
 2. **Kafka 브로커 셋 · Strimzi · MSK** (D-50) — 지금 노드 한 대(복제 1)가 단일 장애점이다. 결과 이벤트가 실제로 흐른 뒤, 파티션을 늘려 소비를 병렬로 해야 할 때, 서버 인증서 SAN이 주소 하나라 노드를 바꾸기 어려울 때 다시 본다. [kafka.md](kafka.md) 「정하지 않은 것」이 이 항목을 링크한다.
 3. **Multi-AZ** (두 RDS) — [cdc.md](cdc.md) 「정하지 않은 것」 6. 슬롯이 장애 조치를 넘는지 임시 RDS로 확인한 뒤 정한다.
 4. **test 러닝 DB 자리** — 같은 PostgreSQL vs test RDS(「test 환경」). 세션 Redis는 compose로 정했다(D-75, D-76).

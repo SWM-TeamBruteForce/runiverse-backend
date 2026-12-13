@@ -19,12 +19,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,6 +43,9 @@ import java.util.regex.Pattern;
  */
 public abstract class E2eTestSupport {
 
+    // 슬롯 날짜의 기준일 — 한 번 실행에 하나다. 클래스마다 오늘을 따로 구하면 실행이 KST 자정을 넘을 때
+    // 자정 앞 클래스의 N+1일과 자정 뒤 클래스의 N일이 같은 날이 되어, 같은 시각 · 거리의 남의 방에 섞인다
+    protected static final LocalDate RUN_DATE = LocalDate.now(ZoneId.of("Asia/Seoul"));
     // run-e2e.sh가 export한 값을 그대로 받는다
     private static final String BASE_URL =
             System.getenv().getOrDefault("E2E_BASE_URL", "http://localhost:8080/api/v1");
@@ -74,10 +80,11 @@ public abstract class E2eTestSupport {
     // 두 번째 인스턴스 — compose.yml의 app2 container_name과 같아야 한다
     private static final String SECOND_APP_CONTAINER =
             System.getenv().getOrDefault("E2E_SECOND_APP_CONTAINER", "runiverse-e2e-app2");
-    // 메인 옛 엔진의 러닝 WS — 경로 프록시의 러닝 WS는 세션으로 가므로(M3) 메인 포트에 바로 붙는다.
-    // 핸들러가 등록된 경로(application.properties의 websocket.running-endpoint)를 컨텍스트 경로 뒤에 붙인다
-    private static final String MAIN_RUNNING_WEBSOCKET_URL =
-            APP_DIRECT_URL.replaceFirst("^http", "ws") + "/ws/running";
+    // 혼자 달리기 한 번(finishSoloRunOnSession)의 트랙 — 점 수 · 배치 · 케이던스, 끝내기 응답 대기
+    protected static final int SOLO_POINT_COUNT = 61;
+    protected static final int SOLO_CADENCE_SPM = 170;
+    private static final int SOLO_BATCH_SIZE = 10;
+    private static final Duration SOLO_FINISH_TIMEOUT = Duration.ofSeconds(20);
     private static final String MAIL_LOG_MARKER = "[인증] 인증 메일 발송 건너뜀: 로컬 프로필";
     private static final Pattern VERIFICATION_CODE = Pattern.compile("\\d{6}");
     private static final int CODE_LOOKUP_RETRIES = 10;
@@ -201,8 +208,8 @@ public abstract class E2eTestSupport {
     }
 
     /**
-     * 탈퇴(12-4)하고 계정이 실제로 지워질 때까지 기다린다. 세션 엔진 구성에서 204는 접수일 뿐이다 —
-     * 세션이 정리 완료(14-6)를 보내고 메인이 받아 saga를 끝내야 계정이 지워진다(D-125). 옛 엔진 구성은 요청 안에서 지운다
+     * 탈퇴(12-4)하고 계정이 실제로 지워질 때까지 기다린다. 204는 접수일 뿐이다 —
+     * 세션이 정리 완료(14-6)를 보내고 메인이 받아 saga를 끝내야 계정이 지워진다(D-125)
      */
     protected void deleteAccountAndAwait(TestUser user) {
         Response deleted = delete("/users/me", user.accessToken());
@@ -212,18 +219,8 @@ public abstract class E2eTestSupport {
         awaitAccountDeleted(user);
     }
 
-    /**
-     * 계정 행이 사라졌는지 본다 — 세션 엔진 구성은 탈퇴 saga가 끝날 때까지 기다리고(끝까지 못 만나면 실패),
-     * 옛 엔진 구성은 saga 없이 204 응답 전에 지웠다.
-     */
+    /** 계정 행이 사라졌는지 본다 — 탈퇴 saga가 끝날 때까지 기다린다(끝까지 못 만나면 실패). */
     protected void awaitAccountDeleted(TestUser user) {
-        if (!isSessionEngine()) {
-            List<String> users = queryMainDb("SELECT count(*) FROM users WHERE user_id = '" + user.userId() + "'");
-            if (!users.equals(List.of("0"))) {
-                throw new IllegalStateException("옛 엔진 탈퇴가 끝났는데 계정이 남았습니다: " + users);
-            }
-            return;
-        }
         List<String> state = awaitMainDb("SELECT state FROM saga_instances WHERE saga_type = 'ACCOUNT_DELETION' "
                 + "AND target_id = '" + user.userId() + "'", rows -> rows.equals(List.of("COMPLETED")));
         if (!state.equals(List.of("COMPLETED"))) {
@@ -235,16 +232,10 @@ public abstract class E2eTestSupport {
         }
     }
 
-    // 구성 — run-e2e.sh가 E2E_ENGINE(SESSION · LEGACY)으로 넣는다(D-133). 두 엔진에서 같은 흐름의 결과가 다를 때만 쓴다 —
-    // 한 구성에서만 도는 테스트는 @SessionEngineOnly · @LegacyEngineOnly를 붙인다
-    protected static boolean isSessionEngine() {
-        return "SESSION".equals(System.getenv("E2E_ENGINE"));
-    }
-
     // ---------- 다중 인스턴스 — 로드 밸런서 대신 테스트가 붙을 앱 인스턴스를 고른다 ----------
     // 기본 스택은 앱 한 대다. 두 번째 인스턴스(E2E_SECOND_BASE_URL)를 띄운 경우에만 쓴다(MultiInstanceE2eTest)
 
-    // 첫 메인 인스턴스에 바로 붙는다 — 프록시의 러닝 WS는 세션으로 가므로(M3) 옛 엔진 WS를 보는 검사가 메인에 닿게 한다
+    // 첫 메인 인스턴스에 바로 붙는다 — 프록시를 거치지 않고 두 인스턴스를 골라 붙을 때 쓴다
     protected static String primaryBaseUrl() {
         return APP_DIRECT_URL;
     }
@@ -263,11 +254,6 @@ public abstract class E2eTestSupport {
 
     protected SseStream openMatchStreamOn(String baseUrl, String accessToken) {
         return SseStream.open(HTTP_CLIENT, baseUrl + "/match-rooms/stream", accessToken, SUPPORTED_APP_VERSION);
-    }
-
-    protected RunningWebSocket connectRunningWebSocketOn(String baseUrl, String accessToken) {
-        return RunningWebSocket.connect(HTTP_CLIENT, baseUrl.replaceFirst("^http", "ws") + "/ws/running",
-                accessToken, SUPPORTED_APP_VERSION);
     }
 
     /**
@@ -384,14 +370,54 @@ public abstract class E2eTestSupport {
         return runningRoomId;
     }
 
-    /** 메인 옛 엔진의 러닝 WebSocket에 붙는다. 토큰이 null이면 핸드셰이크가 401로 막히는지 확인하는 용도다. */
-    protected RunningWebSocket connectMainRunningWebSocket(String accessToken) {
-        return RunningWebSocket.connect(HTTP_CLIENT, MAIN_RUNNING_WEBSOCKET_URL, accessToken, SUPPORTED_APP_VERSION);
+    /**
+     * 혼자 달리기 한 번을 세션에서 끝내고 그 결과가 메인에 반영될 때까지 기다린다 — 방 번호를 돌려준다.
+     * 정북으로 5m씩 2초 간격 61점(300m · 120초)이라 기록 최소 기준(100m · 60초)을 넘는다. 끝낸 뒤에는 솔로 방을 다시 열 수 있다
+     */
+    protected long finishSoloRunOnSession(TestUser user, LocalDateTime trackStartAt) {
+        long runningRoomId = openSoloRoomOnSession(user);
+        runSoloOnSession(user, runningRoomId, trackStartAt);
+        return runningRoomId;
     }
 
-    /** 기본 앱 버전 헤더 대신 이 헤더만 싣는다 — 빈 맵이면 앱 버전 헤더 없이 연결한다. */
-    protected RunningWebSocket connectMainRunningWebSocket(String accessToken, Map<String, String> headers) {
-        return RunningWebSocket.connect(HTTP_CLIENT, MAIN_RUNNING_WEBSOCKET_URL, accessToken, headers);
+    /** 이미 세션에 닿은 혼자 달리기 방에서 뛰고 끝낸 뒤, 결과가 메인에 반영될 때까지 기다린다. */
+    protected void runSoloOnSession(TestUser user, long runningRoomId, LocalDateTime trackStartAt) {
+        try (RunningWebSocket socket = connectSessionRunningWebSocket(user.accessToken())) {
+            socket.send("RUNNING_START", Map.of("runningRoomId", runningRoomId));
+            socket.await("RUNNING_STARTED");
+            for (int from = 0; from < SOLO_POINT_COUNT; from += SOLO_BATCH_SIZE) {
+                List<Map<String, Object>> batch = new ArrayList<>();
+                for (int sequence = from; sequence < Math.min(from + SOLO_BATCH_SIZE, SOLO_POINT_COUNT); sequence++) {
+                    batch.add(soloTrackPoint(trackStartAt, sequence));
+                }
+                socket.send("RUNNING_LOCATION_UPDATE", Map.of("locations", batch));
+            }
+            socket.send("RUNNING_FINISH", Map.of("forced", false));
+            socket.await("RUNNING_FINISHED", SOLO_FINISH_TIMEOUT);
+        }
+        // 결과는 세션 아웃박스 → CDC → 메인 inbox로 온다 — 방이 닫히면 기록 사본 · 참가 상태도 같은 트랜잭션에 들어갔다
+        List<String> status = awaitMainDb("SELECT status FROM running_rooms WHERE running_room_id = " + runningRoomId,
+                rows -> rows.equals(List.of("FINISHED")));
+        if (!status.equals(List.of("FINISHED"))) {
+            throw new IllegalStateException("혼자 달리기 결과가 메인에 반영되지 않았습니다: " + status);
+        }
+    }
+
+    // 정북으로 5m씩 2초 간격인 한 점 — 케이던스는 결과의 가중 평균이 그대로 나오게 모두 같다
+    protected static Map<String, Object> soloTrackPoint(LocalDateTime trackStartAt, int sequence) {
+        Map<String, Object> point = new HashMap<>();
+        point.put("sequence", sequence);
+        point.put("latitude", 37.5665 + sequence * 5.0 / 111_320.0);
+        point.put("longitude", 126.9780);
+        point.put("altitudeMeters", 30.0);
+        point.put("accuracyMeters", 5.0);
+        point.put("speedMetersPerSecond", 2.5);
+        point.put("headingDegrees", 0.0);
+        point.put("cadenceSpm", SOLO_CADENCE_SPM);
+        point.put("currentPaceSecondsPerKm", 400);
+        point.put("pauseSegment", 0);
+        point.put("recordedAt", trackStartAt.plusSeconds(sequence * 2L).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        return point;
     }
 
     protected SseStream openMatchStream(String accessToken) {
@@ -786,16 +812,6 @@ public abstract class E2eTestSupport {
             sleepQuietly(Duration.ofSeconds(1));
         }
         throw new IllegalStateException("두 번째 인스턴스가 %s 안에 다시 뜨지 않았습니다".formatted(startupTimeout));
-    }
-
-    /**
-     * 두 번째 인스턴스의 JVM 스레드 이름을 읽는다(리눅스 스레드 이름, 15자에서 잘린다).
-     * 메시지가 오갔다는 것만으로는 어느 실행기가 처리했는지 알 수 없을 때 — 전용 실행기의 이름 접두사로 확인한다
-     */
-    protected static List<String> secondInstanceThreadNames() {
-        String output = run(List.of("docker", "exec", SECOND_APP_CONTAINER, "sh", "-c",
-                "for t in /proc/1/task/*; do cat \"$t/comm\" 2>/dev/null; done"), "두 번째 인스턴스 스레드 이름");
-        return output.lines().map(String::trim).filter(line -> !line.isEmpty()).toList();
     }
 
     protected static String secondContainerLogs() {

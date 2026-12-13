@@ -2,7 +2,6 @@ package com.runiverse.e2e.running;
 
 import com.runiverse.e2e.E2eTestSupport;
 import com.runiverse.e2e.RunningWebSocket;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,13 +24,12 @@ import static org.assertj.core.api.Assertions.within;
 // 다시 붙으면 RUNNING_STARTED가 이어 쓸 번호 · 일시정지 구간 · 거리를 돌려준다.
 // 콤보 · 목표 도달 종료 · 일시정지는 뒤 단계라 여기서 보지 않는다.
 // 두 사람 방은 메인 매칭으로 만들고 확정만 Kafka에 직접 넣는다(E2eTestSupport.openPairRoomOnSession)
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 세션 러닝 좌표 E2E 테스트")
 class SessionRunningLocationE2eTest extends E2eTestSupport {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Seoul");
     // 다른 매칭 E2E가 쓰지 않는 날짜 · 거리 — 같은 슬롯이면 남의 신청자가 방에 섞인다
-    private static final LocalDate SLOT_DATE = LocalDate.now(APP_ZONE).plusDays(6);
+    private static final LocalDate SLOT_DATE = RUN_DATE.plusDays(6);
     private static final int DISTANCE = 3000;
     private static final Duration PROGRESS_TIMEOUT = Duration.ofSeconds(10);
     // 5m × 10구간 = 50m — 2초 간격이라 초속 2.5m, 필터(정지 · 속도 · 정확도)에 걸리지 않는다

@@ -14,7 +14,6 @@ import com.runiverse.running_service.application.running.query.status.GetUserSta
 import com.runiverse.running_service.application.running.query.status.GetUserStatusResult;
 import com.runiverse.running_service.application.running.query.status.UserRunningStatus;
 import com.runiverse.running_service.domain.common.vo.UserId;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import com.runiverse.running_service.domain.running.room.vo.RunningRoomType;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,7 +63,7 @@ class GetUserStatusHandlerTest {
         handler = new GetUserStatusHandler(
                 loadUserStatusPort, matchCooldownPort,
                 new RecruitmentClosePolicy(MATCH_PROPERTIES, new InviteStartPolicy(INVITE_PROPERTIES, MATCH_PROPERTIES)),
-                new SessionRoomStartPolicy(() -> RunningEngine.SESSION));
+                new SessionRoomStartPolicy());
         userId = UuidCreator.getTimeOrderedEpoch();
     }
 

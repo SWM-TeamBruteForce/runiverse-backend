@@ -46,7 +46,7 @@ Debezium ────────┘   (Connect는 같은 EC2)                  
 
 - **노드가 내려가면 Kafka 전체가 멈춘다** — 넘겨받을 복제본이 없다.
   - 요청 이벤트는 잃지 않는다 — 아웃박스 행이 DB에 있고 Debezium이 슬롯 위치부터 이어서 보낸다. 대신 그동안 Postgres에 WAL이 쌓인다([cdc.md](cdc.md) 「복제 슬롯 — 가장 조심할 것」).
-  - 완료 이벤트는 AI 서버가 보내지 못한다 — 다시 보내는 책임은 AI 서버에 있다.
+  - 완료 이벤트도 잃지 않는다 — AI DB 아웃박스 행이 남고 MySQL 커넥터가 binlog 위치부터 이어서 보낸다(prod, D-139). test는 커넥터가 없어 나가지 않는다.
 - **디스크를 잃으면 보관 중인 메시지를 잃는다.** 요청 이벤트는 아웃박스 행이 남지만 다시 보내는 절차는 없다.
 - 노드를 늘릴 때는 복제 계수·min ISR·내부 토픽 복제 계수를 함께 올리고, 새 노드마다 자기 주소로 서버 인증서를 발급한다(같은 CA로 서명하면 클라이언트는 그대로).
 
@@ -68,6 +68,7 @@ dev·test가 클러스터 하나를 같이 써서, **토픽·컨슈머 그룹·�
 | Debezium 계정 | `{env}.debezium` (test·prod — dev는 커넥터가 없다) |
 | Connect 그룹 · 내부 토픽 | `{env}.debezium-connect` · `{env}.debezium-connect.configs` · `.offsets` · `.status` |
 | Debezium heartbeat 토픽 | `{env}.debezium-heartbeat.outbox` |
+| AI DB 커넥터 스키마 기록 토픽 · 그룹 | `prod.debezium-ai.schema-history` · `prod-ai-outbox-schemahistory` (prod만, D-139) |
 
 ## 토픽
 
@@ -77,6 +78,7 @@ dev·test가 클러스터 하나를 같이 써서, **토픽·컨슈머 그룹·�
 | `{env}.record-card.music.generated` | 1 | 1 | 7일 | `delete` |
 | `{env}.debezium-connect.configs` · `.offsets` · `.status` | 1 | 1 | 키마다 최신 값 | **`compact`** |
 | `{env}.debezium-heartbeat.outbox` | 1 | 1 | **1일** | `delete` |
+| `prod.debezium-ai.schema-history` | 1 | 1 | **무기한** (`retention.ms=-1`) | `delete` |
 
 - **이벤트 토픽은 `delete`여야 한다** — 같은 카드의 이벤트가 같은 key로 여러 번 나간다(쓰는 곳은 [outbox-inbox.md](outbox-inbox.md) 「지금 있는 이벤트」). `compact`면 앞 이벤트가 지워진다.
 - **Connect 내부 토픽은 `compact`여야 한다** — 커넥터 설정과 "WAL을 어디까지 보냈는지"를 키마다 최신 값으로 남긴다. `delete`면 7일 뒤 지워져 커넥터가 처음부터 다시 시작한다. configs는 파티션이 반드시 1개다.
@@ -135,6 +137,7 @@ dev·test가 클러스터 하나를 같이 써서, **토픽·컨슈머 그룹·�
 - `StandardAuthorizer`, **허용하지 않은 것은 모두 거부**한다.
 - **서비스 계정에는 `CREATE`를 주지 않는다** — 토픽은 관리자만 만든다.
 - **이름 하나씩(LITERAL) 준다** — 접두어로 묶으면 나중에 같은 접두어로 생긴 토픽에 권한이 따라간다.
+- **스키마 기록 토픽은 지우면 안 된다** — MySQL 커넥터가 재시작 때 테이블 구조를 이 토픽에서 다시 읽는다. 보관이 끝나 비면 커넥터가 멈춘다. 파티션은 1개여야 한다.
 - **컨슈머 그룹은 만들지 않고 `READ`만 준다** — 컨슈머가 처음 붙을 때 생긴다.
 
 | 계정 | 리소스 | 권한 |
@@ -143,19 +146,22 @@ dev·test가 클러스터 하나를 같이 써서, **토픽·컨슈머 그룹·�
 | `{env}.running-service` | 토픽 `generated` | `READ` `DESCRIBE` |
 | `{env}.running-service` | 그룹 `{env}.running-service.record-card-music` | `READ` |
 | `{env}.runiverse-ai` | 토픽 `requested` | `READ` `DESCRIBE` |
-| `{env}.runiverse-ai` | 토픽 `generated` | `WRITE` `DESCRIBE` |
+| `{env}.runiverse-ai` | 토픽 `generated` | test `WRITE` `DESCRIBE` · **prod 없음** — 완료는 Debezium이 보낸다 (D-139, 12-12 뺌) |
 | `{env}.runiverse-ai` | 그룹 `{env}.runiverse-ai.record-card-music` | `READ` |
 | `{env}.debezium` | 토픽 `requested` | `WRITE` `DESCRIBE` |
 | `{env}.debezium` | Connect 내부 토픽 3개 | `READ` `WRITE` `DESCRIBE` `DESCRIBE_CONFIGS` |
 | `{env}.debezium` | 그룹 `{env}.debezium-connect` | `READ` |
 | `{env}.debezium` | 토픽 `{env}.debezium-heartbeat.outbox` | `WRITE` `DESCRIBE` |
+| `prod.debezium` | 토픽 `generated` | `WRITE` `DESCRIBE` (AI DB 커넥터) |
+| `prod.debezium` | 토픽 `prod.debezium-ai.schema-history` | `READ` `WRITE` `DESCRIBE` |
+| `prod.debezium` | 그룹 `prod-ai-outbox-schemahistory` | `READ` `DESCRIBE` |
 
 - ⚠️ **`test`·`dev`의 running-service에는 요청 토픽 `WRITE` `DESCRIBE`가 아직 남아 있다**(앱이 직접 발행하던 설계의 권한, `prod`는 뺐다). 남아 있는 동안은 실수로 넣은 직접 발행 코드가 권한 오류 없이 동작한다 — 리뷰에서 running-service에 Kafka 프로듀서가 들어오지 않는지 본다([outbox-inbox.md](outbox-inbox.md) 「보내는 쪽 — 아웃박스」).
 
 ## 보내는 쪽은 중복 방지를 켠다
 
 - **Kafka에 쓰는 모든 프로듀서는 `enable.idempotence=true`로 보낸다** — 재전송 중복을 줄이고 재전송 때도 파티션 안 순서를 지킨다.
-- 브로커가 강제하지 않는다 — 클라이언트마다 켠다. Debezium은 Connect 워커 설정(`producer.enable.idempotence=true`)에 명시한다. **AI 서버의 Python 클라이언트는 라이브러리에 따라 기본이 꺼짐**(예: `confluent-kafka`)이라 명시해야 한다.
+- 브로커가 강제하지 않는다 — 클라이언트마다 켠다. Debezium은 Connect 워커 설정(`producer.enable.idempotence=true`)에 명시한다. AI 서버는 더는 직접 보내지 않는다(D-139) — 완료도 Connect 워커 설정을 따른다.
 - 켜도 받는 쪽 중복은 남는다 — inbox는 그대로 둔다.
 
 ## running-service 접속 설정
@@ -189,7 +195,7 @@ running-service는 완료 토픽만 받는다(컨슈머 하나, 프로듀서 없
 - **`644`다** — 컨테이너 사용자가 읽어야 한다. CA 인증서는 공개 정보라 읽혀도 되고, 막을 것은 **바꿔치기**다 — 지킬 것은 그 파라미터의 쓰기 권한(`ssm:PutParameter`)이다. 비밀번호가 든 `.env`는 `600`이다.
 - **인증서를 바꾸면** — 값을 고친 뒤 test는 다시 배포, prod는 인스턴스 새로 고침(종료 전 시작, 최소 정상 100%)으로 새 인스턴스에 반영한다.
 - **시작 템플릿을 고칠 때** — 원본 버전을 지금 쓰는 버전으로 고르고, 만든 뒤 바로 앞 버전과 **사용자 데이터 말고는 같은지** CLI로 비교한다(`describe-launch-template-versions`에서 `UserData`를 뺀 비교) — 콘솔 화면만으로는 원본 값이 모두 옮겨졌는지 알 수 없다. 사용자 데이터만 바꿀 때는 `create-launch-template-version --source-version`으로 만들면 나머지가 그대로 복사된다.
-- AI 서버의 CA 인증서는 AI 쪽에서 넣는다.
+- AI 서버(EKS 파드)는 메인과 같은 시크릿 `kafka-ca`를 `/app/config`에 붙여 쓴다(D-139).
 
 ### 로컬 앱으로 붙기
 

@@ -56,7 +56,6 @@ public final class ErrorExposurePolicy {
             RunningErrorCode.RUNNING_ALREADY_IN_PROGRESS.getCode(),
             // 러닝 결과 조회가 이 코드를 REST로 던진다 — 방 참가자가 아니면 403으로 그대로 나간다
             RunningErrorCode.NOT_ROOM_PLAYER.getCode(),
-            // ROOM_NOT_FOUND·INVALID_ROOM_STATE는 아직 WS ERROR 메시지로만 나간다.
             // 결과 조회의 404는 ResourceErrorCode.NOT_FOUND를 쓴다
             MatchErrorCode.MATCH_ALREADY_IN_PROGRESS.getCode(),
             MatchErrorCode.MATCH_COOLDOWN.getCode(),

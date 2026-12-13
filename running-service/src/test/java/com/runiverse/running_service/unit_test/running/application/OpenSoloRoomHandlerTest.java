@@ -156,7 +156,7 @@ public class OpenSoloRoomHandlerTest {
         RunningRoom opened = captor.getValue();
 
         assertThat(opened.getType()).isEqualTo(RunningRoomType.SOLO);
-        // STARTED·RUNNING 전이는 WS 채널 입장 뒤 RUNNING_START가 맡는다 — 매칭과 같은 경로다
+        // 러닝 진행은 세션이 맡는다 — 메인은 방을 확정해 발행만 한다
         assertThat(opened.getStatus()).isEqualTo(RunningRoomStatus.MATCHED);
         assertThat(opened.getCloseAt()).isEmpty();          // 방금 열린 방은 닫히지 않았다
         assertThat(opened.getTargetDistance()).isEmpty();   // 방 쪽은 nullable — null이 "목표 없음"의 정본
@@ -206,7 +206,7 @@ public class OpenSoloRoomHandlerTest {
         handler.handle(new OpenSoloRoomCommand(userId));
 
         // then
-        org.mockito.Mockito.verify(roomConfirmedPublisher).publishIfSession(saved);
+        org.mockito.Mockito.verify(roomConfirmedPublisher).publish(saved);
     }
 
     @Test

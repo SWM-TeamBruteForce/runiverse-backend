@@ -3,7 +3,6 @@ package com.runiverse.e2e.running;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.runiverse.e2e.E2eTestSupport;
-import com.runiverse.e2e.SessionEngineOnly;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 // (세션 끝내기에서 오는 진짜 흐름은 SessionRunningFinishE2eTest · SessionRunningFullFlowE2eTest가 본다).
 // 단위 테스트가 못 보는 것을 배포 이미지로 본다(D-112 13): 손으로 쓴 SQL(없을 때만 넣기 · 일괄 UPDATE) · Redis 쿨다운 스크립트 ·
 // 오류 처리기의 보관 · 반영 뒤 6-1 · 6-2 · 7-1 읽기. 방과 참가 행은 혼자 달리기 API로 메인에 만든다
-@SessionEngineOnly
 @DisplayName("배포 이미지 대상 러닝 결과 반영 E2E 테스트")
 class RunningRoomResultE2eTest extends E2eTestSupport {
 

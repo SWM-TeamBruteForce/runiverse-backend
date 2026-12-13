@@ -21,9 +21,7 @@ import com.runiverse.running_service.application.match.port.out.MatchStreamEvent
 import com.runiverse.running_service.application.match.port.out.RoomInfo;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchApplicationPort;
 import com.runiverse.running_service.application.match.port.out.UpdateMatchRoomPort;
-import com.runiverse.running_service.application.running.port.out.LoadRunningEnginePort;
 import com.runiverse.running_service.domain.common.vo.UserId;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.runiverse.running_service.domain.running.metric.vo.Pace;
 import com.runiverse.running_service.domain.running.player.RunningPlayer;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerId;
@@ -107,9 +105,6 @@ class CancelMatchHandlerTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
-    @Mock
-    private LoadRunningEnginePort loadRunningEnginePort;
-
     private CancelMatchHandler cancelMatchHandler;
 
     @BeforeEach
@@ -120,9 +115,7 @@ class CancelMatchHandlerTest {
                 new MatchProperties(CLOSE_OFFSET, Duration.ofMinutes(5), READY_OFFSET, FORCE_FINISH_OFFSET,
                         PACE_TIE_TOLERANCE, COOLDOWN,
                         LocalTime.of(18, 0), LocalTime.of(22, 0), Duration.ofMinutes(30), List.of(3_000, 5_000, 10_000)),
-                roomInfoAssembler, roomChatPresenceWriter, eventPublisher, loadRunningEnginePort);
-        // 기본은 옛 엔진(지금 운영값) — 확정 뒤 방을 쓰는 기존 케이스가 지금처럼 나간다. 세션 케이스는 각자 바꾼다
-        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.LEGACY);
+                roomInfoAssembler, roomChatPresenceWriter, eventPublisher);
     }
 
     @Test
@@ -278,20 +271,17 @@ class CancelMatchHandlerTest {
     }
 
     @Test
-    @DisplayName("시작된 방에서 나가면 방 평균을 그대로 둔다")
-    void keepsAvgPaceWhenLeavingAfterStart() {
-        // given -> 앱을 켜지 않아 JOINED로 남은 참가자다
-        RunningRoom room = room(LocalDateTime.now().minusMinutes(5), 2);
-        room.closeMatching();
-        room.start();
-        givenActiveMatch(room);
+    @DisplayName("시작된 방(STARTED)도 나갈 수 없고 아무것도 바꾸지 않는다")
+    void cannotLeaveStartedRoom() {
+        // given -> 옛 엔진 시절에 시작된 방이다. 확정을 벗어난 방은 메인에서 끝내지 않는다
+        givenActiveMatch(matchRoom(RunningRoomType.MATCH, RunningRoomStatus.STARTED,
+                LocalDateTime.now().minusMinutes(5), 2, 4));
 
-        // when
-        cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
-
-        // then -> 뛴 방의 평균으로 남긴다
-        assertThat(updatedRoom().getAvgPace()).map(Pace::secondsPerKm).contains(AVG_PACE);
-        verifyNoInteractions(loadMatchPlayersPort);
+        // when & then
+        assertThatThrownBy(() -> cancelMatchHandler.handle(new CancelMatchCommand(USER_ID)))
+                .isInstanceOf(MatchLeaveUnavailableException.class);
+        verifyNoInteractions(updateMatchApplicationPort, updateMatchRoomPort, roomChatPresenceWriter,
+                loadMatchPlayersPort);
     }
 
     @Test
@@ -328,22 +318,6 @@ class CancelMatchHandlerTest {
     }
 
     @Test
-    @DisplayName("러닝이 시작된 뒤 나가면 채팅이 닫혀 줄을 남기지 않는다")
-    void noLeftLineAfterStart() {
-        // given -> 앱을 켜지 않아 JOINED로 남은 참가자다
-        RunningRoom room = room(LocalDateTime.now().minusMinutes(5), 2);
-        room.closeMatching();
-        room.start();
-        givenActiveMatch(room);
-
-        // when
-        cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
-
-        // then
-        verifyNoInteractions(roomChatPresenceWriter);
-    }
-
-    @Test
     @DisplayName("러닝이 시작된 뒤에는 취소할 수 없다")
     void cannotCancelAfterRunningStarted() {
         // given -> 여기서 끊으면 WS 종료 경로를 건너뛰어 GPS 트랙과 기록이 저장되지 않는다.
@@ -372,11 +346,10 @@ class CancelMatchHandlerTest {
     }
 
     @Test
-    @DisplayName("세션 엔진으로 확정된 방(MATCHED)은 나갈 수 없고 아무것도 바꾸지 않는다")
+    @DisplayName("확정된 방(MATCHED)은 나갈 수 없고 아무것도 바꾸지 않는다")
     void cannotLeaveSessionConfirmedRoom() {
         // given -> 메인이 먼저 끝내면 세션이 보낸 결과가 반영 4단계에서 멈춰 방이 닫히지 않는다
         givenActiveMatch(confirmedRoom(RunningRoomType.MATCH, startAfter(Duration.ofMinutes(5)), 3, 4));
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
 
         // when & then
         assertThatThrownBy(() -> cancelMatchHandler.handle(new CancelMatchCommand(USER_ID)))
@@ -386,11 +359,10 @@ class CancelMatchHandlerTest {
     }
 
     @Test
-    @DisplayName("세션 엔진으로 확정된 혼자 달리기 방도 나갈 수 없다 — 만드는 순간 확정이다")
+    @DisplayName("혼자 달리기 방도 나갈 수 없다 — 만드는 순간 확정이다")
     void cannotLeaveSessionSoloRoom() {
         // given
         givenActiveMatch(confirmedRoom(RunningRoomType.SOLO, startAfter(Duration.ofMinutes(1)), 1, 1));
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.SESSION);
 
         // when & then
         assertThatThrownBy(() -> cancelMatchHandler.handle(new CancelMatchCommand(USER_ID)))
@@ -399,12 +371,10 @@ class CancelMatchHandlerTest {
     }
 
     @Test
-    @DisplayName("세션 엔진이어도 모집 중(MATCHING)인 방은 지금처럼 나간다 — 세션은 아직 이 방을 모른다")
-    void sessionEngineStillAllowsLeavingBeforeConfirm() {
+    @DisplayName("모집 중(MATCHING)인 방은 나간다 — 세션은 아직 이 방을 모른다")
+    void allowsLeavingBeforeConfirm() {
         // given
         givenActiveMatch(room(startAfter(Duration.ofHours(2)), 3));
-        // 모집 중이면 스위치를 읽을 필요도 없다 — 읽든 안 읽든 결과가 같아야 해서 lenient다
-        lenient().when(loadRunningEnginePort.load()).thenReturn(RunningEngine.SESSION);
 
         // when
         cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
@@ -413,22 +383,7 @@ class CancelMatchHandlerTest {
         assertThat(leftPlayer().getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_NO_PENALTY);
     }
 
-    @Test
-    @DisplayName("옛 엔진이면 확정된 방(MATCHED)도 지금처럼 나가고 제재한다")
-    void legacyEngineAllowsLeavingConfirmedRoom() {
-        // given
-        givenActiveMatch(confirmedRoom(RunningRoomType.MATCH, startAfter(Duration.ofMinutes(5)), 3, 4));
-        given(loadRunningEnginePort.load()).willReturn(RunningEngine.LEGACY);
-
-        // when
-        cancelMatchHandler.handle(new CancelMatchCommand(USER_ID));
-
-        // then
-        assertThat(leftPlayer().getStatus()).isEqualTo(RunningPlayerStatus.MATCHED_LEFT_PENALTY);
-        verify(matchCooldownPort).start(new UserId(USER_ID), COOLDOWN);
-    }
-
-    // 모집이 끝나 MATCHED로 확정된 방 — 세션 엔진이면 이때 세션에 넘어갔다
+    // 모집이 끝나 MATCHED로 확정된 방 — 이때 세션에 넘어갔다
     private static RunningRoom confirmedRoom(RunningRoomType type, LocalDateTime startAt,
                                              int currentPlayerCount, int maxPlayerCount) {
         return matchRoom(type, RunningRoomStatus.MATCHED, startAt, currentPlayerCount, maxPlayerCount);

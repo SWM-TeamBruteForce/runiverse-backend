@@ -32,7 +32,6 @@ public class S3StorageAdapterLoadTest {
     private static final String REGION = "ap-northeast-2";
     // 두 버킷 값을 다르게 둬야 어댑터가 버킷을 바꿔 쓰는 실수가 테스트에 드러난다
     private static final String USER_ASSET_BUCKET = "runiverse-user-assets-test";
-    private static final String GPS_TRACK_BUCKET = "runiverse-gps-tracks-test";
     private static final String RECORD_CARD_BUCKET = "runiverse-record-cards-test";
     private static final String MUSIC_BUCKET = "runiverse-musics-test";
     private static final Duration TTL = Duration.ofMinutes(10);
@@ -48,7 +47,7 @@ public class S3StorageAdapterLoadTest {
     void setUp() {
         // 조회 경로는 presigner를 쓰지 않는다. 호출되면 NPE로 드러나도록 null을 넣는다
         adapter = new S3StorageAdapter(null,
-                new S3Properties(REGION, USER_ASSET_BUCKET, GPS_TRACK_BUCKET, RECORD_CARD_BUCKET, MUSIC_BUCKET, TTL, VIEW_TTL, null, null), s3Client);
+                new S3Properties(REGION, USER_ASSET_BUCKET, RECORD_CARD_BUCKET, MUSIC_BUCKET, TTL, VIEW_TTL, null, null), s3Client);
     }
 
     @Test

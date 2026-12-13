@@ -29,18 +29,10 @@ jobs:
       # repo에 있는 정보를 사용할 수 있게 해준다.
       - name: Checkout backend
         uses: actions/checkout@v6
-        with:
-          # 경계 검사가 기준 커밋(legacy-engine.txt의 @baseline)과 비교한다 — 이력이 다 있어야 한다
-          fetch-depth: 0
       # Maven Central이 러너를 429로 거절해도 빌드되게 미러를 먼저 본다
       - name: Use Maven Central mirror
         working-directory: .
         run: mkdir -p ~/.gradle/init.d && cp .github/gradle/maven-mirror.init.gradle ~/.gradle/init.d/
-
-      # 경계 검사 3 — 새 파일이 옛 엔진(M8에 지움)을 쓰면 실패한다. dev로 가는 PR은 local-ci가 돌지 않아 여기서 한 번 더 본다
-      - name: Check legacy engine boundary
-        working-directory: .
-        run: python3 .claude/skills/spec-check/scripts/check_legacy_engine.py
 
       # 경계 검사 6 — HTTP 클라이언트는 허용 목록(외부 API · 「동기 호출 허용 목록」 번호)에 적힌 파일만 쓴다
       - name: Check sync call allowlist
@@ -141,16 +133,10 @@ jobs:
 
   # E2E 테스트 진행
   runiverse-backend-e2e-test:
-    name: running-service E2E 테스트 진행 (${{ matrix.engine }})
+    name: running-service E2E 테스트 진행
     needs: runiverse-backend-docker-build
     runs-on: ubuntu-24.04
-    # 두 구성 — LEGACY는 지금 운영 모양(세션 앱 없음 · 스위치 LEGACY), SESSION은 두 앱과 세션 엔진(D-133).
-    # 하나가 실패해도 다른 구성의 결과는 끝까지 본다
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [LEGACY, SESSION]
-    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다. SESSION은 로컬에서도 테스트만 13분 걸린다
+    # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다. 로컬에서도 테스트만 13분 걸린다
     timeout-minutes: 45
     defaults:
       run:
@@ -186,15 +172,13 @@ jobs:
       # 러닝 세션 앱은 별도 저장소(runiverse-running-session-backend)가 올린 이미지를 스크립트가 받는다
       # compose 기동 -> 헬스체크 대기 -> 테스트 -> 정리까지 스크립트가 책임진다
       - name: Run E2E tests
-        env:
-          E2E_ENGINE: ${{ matrix.engine }}
         run: ./run-e2e.sh
       # 실패 원인을 워크플로 로그 밖에서도 볼 수 있게 리포트를 남긴다
       - name: Upload E2E test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-report-${{ matrix.engine }}
+          name: e2e-test-report
           path: e2e_test/build/reports/tests/test
 
   # ECR -> Private EC2 배포

@@ -182,11 +182,6 @@ public class ApplyMatchIntegrationTest extends IntegrationTestSupport {
                 .isEqualTo(SLOT.minus(CLOSE_OFFSET));
         assertThat(executeAtOf(ScheduledJobType.RUNNING_REMINDER, runningRoomId))
                 .isEqualTo(SLOT.minus(REMINDER_OFFSET));
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_READY, runningRoomId))
-                .isEqualTo(SLOT.minus(READY_OFFSET));
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_START, runningRoomId)).isEqualTo(SLOT);
-        assertThat(executeAtOf(ScheduledJobType.RUNNING_FORCE_FINISH, runningRoomId))
-                .isEqualTo(SLOT.plus(FORCE_FINISH_OFFSET));
         assertThat(runningStore.loadActive(new UserId(userId))).isPresent();
     }
 
@@ -216,7 +211,7 @@ public class ApplyMatchIntegrationTest extends IntegrationTestSupport {
                 .containsExactly(hostId, guestId);
         assertThat(updated.teamAveragePaceSecondsPerKm()).isEqualTo(360);
         // 예약은 방이 생길 때만 건다 — 합류로 늘지 않는다
-        assertThat(scheduledJobStore.jobCount()).isEqualTo(5);
+        assertThat(scheduledJobStore.jobCount()).isEqualTo(2);
     }
 
     @Test

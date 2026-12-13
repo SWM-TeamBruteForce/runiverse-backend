@@ -3,7 +3,6 @@ package com.runiverse.running_service.integration_test.user;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionRequester;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountRemover;
 import com.runiverse.running_service.integration_test.fake.InMemoryUserChangedEvents;
-import com.runiverse.running_service.domain.running.engine.vo.RunningEngine;
 import com.github.f4b6a3.uuid.UuidCreator;
 import com.runiverse.running_service.application.common.ImageContentType;
 import com.runiverse.running_service.application.user.command.accountdeletion.AccountDeletionProperties;
@@ -38,6 +37,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("회원탈퇴 통합 테스트")
@@ -58,7 +58,8 @@ public class DeleteAccountIntegrationTest {
     private InMemoryUserDeviceStore userDeviceStore;
     private FakeImageStorage imageStorage;
     private List<Object> publishedEvents;
-    private List<UUID> settledUserIds;
+    private AccountDeletionRequester accountDeletionRequester;
+    private AccountRemover accountRemover;
     private InMemoryUserChangedEvents userChangedEvents;
     private DeleteAccountHandler deleteAccountHandler;
     private RedactDeletedUsersHandler redactHandler;
@@ -72,28 +73,26 @@ public class DeleteAccountIntegrationTest {
         userDeviceStore = new InMemoryUserDeviceStore();
         imageStorage = new FakeImageStorage();
         publishedEvents = new ArrayList<>();
-        settledUserIds = new ArrayList<>();
+        accountDeletionRequester = mock(AccountDeletionRequester.class);
 
         userChangedEvents = new InMemoryUserChangedEvents();
+        accountRemover = new AccountRemover(
+                deletedUserStore,       // SaveDeletedUserPort
+                userDeviceStore,        // DeleteUserDevicesPort
+                () -> {
+                },                      // FlushPendingChangesPort — 메모리 저장소라 미룬 쓰기가 없다
+                deletedUserStore,       // DeleteUserPort
+                refreshTokenStore,      // DeleteRefreshTokenPort
+                userChangedEvents,      // PublishUserChangedPort
+                publishedEvents::add    // ApplicationEventPublisher
+        );
         deleteAccountHandler = new DeleteAccountHandler(
                 id -> {
                 },                                        // LockUserPort — 한 스레드라 줄 세울 일이 없다
                 deletedUserStore,                                 // LoadAccountSnapshotPort
-                command -> settledUserIds.add(command.userId()),  // SettleRunningForAccountDeletionUsecase
                 refreshTokenStore,                                // DeleteRefreshTokenPort
                 accessTokenBlacklist,                             // BlockAccessTokenPort
-                () -> RunningEngine.LEGACY,                       // LoadRunningEnginePort — 이 테스트는 동기 탈퇴(옛 엔진)를 본다
-                mock(AccountDeletionRequester.class),             // AccountDeletionRequester — 옛 엔진이라 부르지 않는다
-                new AccountRemover(
-                        deletedUserStore,       // SaveDeletedUserPort
-                        userDeviceStore,        // DeleteUserDevicesPort
-                        () -> {
-                        },                      // FlushPendingChangesPort — 메모리 저장소라 미룬 쓰기가 없다
-                        deletedUserStore,       // DeleteUserPort
-                        refreshTokenStore,      // DeleteRefreshTokenPort
-                        userChangedEvents,      // PublishUserChangedPort
-                        publishedEvents::add    // ApplicationEventPublisher
-                )
+                accountDeletionRequester                          // AccountDeletionRequester — saga · Kafka는 이 테스트의 관심사가 아니다
         );
         redactHandler = new RedactDeletedUsersHandler(
                 deletedUserStore,  // LoadDeletedUserIdsPort
@@ -123,8 +122,12 @@ public class DeleteAccountIntegrationTest {
                 null, null, null, null, null, null));
     }
 
+    // 탈퇴 접수(DELETE) 뒤 세션의 정리 완료(14-6)가 와서 계정을 지운 데까지 간다.
+    // 완료 처리(CompleteAccountDeletionHandler)는 접수 때 읽은 것과 같은 스냅샷으로 AccountRemover를 부른다
     private void deleteAccount() {
+        AccountSnapshot snapshot = deletedUserStore.loadAccountSnapshot(new UserId(userId)).orElseThrow();
         deleteAccountHandler.handle(new DeleteAccountCommand(userId, ACCESS_TOKEN_ID));
+        accountRemover.remove(snapshot);
     }
 
     // 보관 기간이 지난 시점에 탈퇴한 것으로 만든다
@@ -169,16 +172,17 @@ public class DeleteAccountIntegrationTest {
     }
 
     @Test
-    @DisplayName("탈퇴하면 진행 중인 러닝을 정리하고 토큰을 폐기한다")
-    void settlesRunningAndRevokesTokens() {
+    @DisplayName("탈퇴를 받으면 러닝 정리를 세션에 맡기고 토큰을 바로 폐기한다")
+    void requestsCleanupAndRevokesTokens() {
         // given
         givenOnboardedAccount(null);
 
-        // when
-        deleteAccount();
+        // when -> 접수만 했다. 계정은 세션 정리 완료 뒤에 지운다
+        deleteAccountHandler.handle(new DeleteAccountCommand(userId, ACCESS_TOKEN_ID));
 
         // then
-        assertThat(settledUserIds).containsExactly(userId);
+        verify(accountDeletionRequester).request(new UserId(userId));
+        assertThat(deletedUserStore.findAccount(userId)).isPresent();
         assertThat(refreshTokenStore.loadById(userId)).isEmpty();
         assertThat(accessTokenBlacklist.isBlocked(ACCESS_TOKEN_ID)).isTrue();
     }

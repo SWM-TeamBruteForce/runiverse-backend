@@ -5,7 +5,6 @@ import com.runiverse.e2e.SseStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -88,7 +87,7 @@ class InviteRoomE2eTest extends E2eTestSupport {
     void tomorrowIsOutOfRange() {
         // given
         TestUser user = signUpAndOnboard();
-        LocalDateTime tomorrow = LocalDate.now(APP_ZONE).plusDays(1).atTime(7, 30);
+        LocalDateTime tomorrow = RUN_DATE.plusDays(1).atTime(7, 30);
 
         // when
         Response response = open(user, tomorrow, DISTANCE);

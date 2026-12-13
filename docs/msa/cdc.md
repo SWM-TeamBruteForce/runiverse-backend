@@ -23,7 +23,7 @@ running-service ──INSERT──▶ Postgres
 ```
 
 - **환경마다 DB 하나에 커넥터 하나, 슬롯 하나다.** 커넥터 하나가 여러 환경의 DB를 읽지 않는다.
-- **전달은 최소 한 번이다.** Connect는 어디까지 보냈는지를 주기적으로(60초) 기록하고, 그 뒤에야 슬롯 위치를 앞으로 민다. 재시작하면 마지막 기록 뒤의 행을 다시 보낸다 — 받는 쪽 inbox가 거른다([outbox-inbox.md](outbox-inbox.md)). 요청을 받는 AI 서버 inbox는 아직 확인 전이다(아래 「검증 — 테스트가 못 보는 것」).
+- **전달은 최소 한 번이다.** Connect는 어디까지 보냈는지를 주기적으로(60초) 기록하고, 그 뒤에야 슬롯 위치를 앞으로 민다. 재시작하면 마지막 기록 뒤의 행을 다시 보낸다 — 받는 쪽 inbox가 거른다([outbox-inbox.md](outbox-inbox.md)). AI 서버도 요청을 헤더 `id`로 거른다([decisions.md](decisions.md) D-139).
 - **Connect·Kafka가 멈춰도 이벤트를 잃지 않는다.** 앱은 DB에만 쓰므로 카드 저장은 계속 성공하고, 슬롯이 WAL을 붙잡고 있다가 Connect가 돌아오면 이어서 보낸다. 대신 그동안 WAL이 쌓인다(아래 「복제 슬롯 — 가장 조심할 것」).
 
 ### 환경
@@ -41,6 +41,7 @@ running-service ──INSERT──▶ Postgres
 
 - **test와 prod는 DB 종류가 달라 준비 방법이 다르다** — 아래 「Postgres 쪽」의 표를 환경별로 따른다.
 - **test는 Kafka·DB·Connect가 한 EC2다** — WAL이 디스크를 채우면 Kafka도 같이 멈춘다.
+- **AI DB(MySQL) 커넥터는 prod에만 있다** — 아래 「AI DB(MySQL) 커넥터」. test AI 서버의 완료는 아웃박스에 남고 나가지 않는다.
 - **계획 중인 것은 이 표에 없다** — E2E compose `cdc` 프로필의 Kafka · Debezium(D-78, 개발에도 씀)과 러닝 DB 커넥터(D-24)는 [platform.md](platform.md) 「test 환경」 · 「러닝 DB CDC」에 있고, 만들어 확인한 뒤 이 표에 더한다.
 
 ### `KAFKA_ENV`는 기계가 아니라 DB를 따른다
@@ -119,12 +120,31 @@ running-service ──INSERT──▶ Postgres
 - 프로듀서 중복 방지는 Connect 워커 설정에서 켠다([kafka.md](kafka.md) 「보내는 쪽은 중복 방지를 켠다」).
 - **러닝 DB 커넥터만 압축 · 요청 한도를 커넥터에서 덮어쓴다** — `producer.override.compression.type=zstd`, `producer.override.max.request.size=8388608`. 참가자 결과(구간 배열)가 1 MB를 넘을 수 있어서다(D-120). 메인 아웃박스 커넥터는 기본값이다.
 
+## AI DB(MySQL) 커넥터
+
+AI 서버의 완료 이벤트를 AI DB 아웃박스에서 binlog로 읽어 완료 토픽에 낸다([decisions.md](decisions.md) D-139). 설정은 `infra/kafka/connectors/prod-ai-outbox.json`.
+
+| 항목 | 값 |
+|---|---|
+| 커넥터 | `prod-ai-outbox` (prod만) |
+| DB | AI EC2의 MySQL 8.4 (`runiverse_ai_prod`) — 보안 그룹이 Kafka EC2 · EKS 클러스터에만 포트를 연다 |
+| DB 계정 | `debezium` — `SELECT` `RELOAD` `SHOW DATABASES` `REPLICATION SLAVE` `REPLICATION CLIENT` |
+| 읽는 테이블 | `runiverse_ai_prod.outbox_events`만 |
+| `server.id` | 5401 — 같은 MySQL에 붙는 다른 복제 클라이언트와 겹치면 안 된다 |
+| 스키마 기록 토픽 | `prod.debezium-ai.schema-history` ([kafka.md](kafka.md)) — 보안 설정은 워커의 `producer.*` 값을 `${file:}`로 읽는다 |
+| 시크릿 | `/opt/kafka/config/secrets/debezium-prod-ai-db.properties` — DB 주소 · 비밀번호 |
+
+- **메시지 모양은 메인 커넥터와 같다** — 헤더 `id` = `outbox_event_id`(= `inference_id`), key = `aggregate_id`(카드 id), 토픽 = `topic` 컬럼. 같은 아웃박스 변환기와 predicate를 쓰고, 패턴만 `ai-outbox\.runiverse_ai_prod\.outbox_events`다.
+- **스냅샷은 하지 않는다(`snapshot.mode=no_data`, `snapshot.locking.mode=none`)** — 커넥터를 붙인 뒤 쓴 행만 보낸다. Postgres와 같이 커넥터를 먼저 붙이고 AI 서버를 배포한다.
+- **AI 서버는 같은 완료를 다시 넣어도 행을 새로 쓰지 않는다** (`ON DUPLICATE KEY UPDATE`로 바꾸는 값이 없어 binlog에 행이 생기지 않는다) — 메시지가 두 번 나가지 않는다. 그래도 전달은 최소 한 번이라 메인 inbox가 거른다.
+- **binlog 보관 기간 안에 커넥터가 돌아와야 한다** — 넘으면 그 구간 완료는 나가지 않는다(행은 AI DB에 남는다).
+
 ## Kafka Connect
 
 | 항목 | 값 |
 |---|---|
 | 실행 | Kafka 4.1.2에 들어 있는 Connect를 systemd `kafka-connect`로, `kafka` 사용자, 힙 최대 1GB |
-| 플러그인 | Debezium 3.7.1.Final Postgres 커넥터 — `/opt/kafka/plugins`. 아웃박스 변환기는 같은 폴더의 `debezium-connect-plugins` jar에 있다 |
+| 플러그인 | Debezium 3.7.1.Final Postgres 커넥터 · MySQL 커넥터(prod만, D-139) — `/opt/kafka/plugins`. 아웃박스 변환기는 같은 폴더의 `debezium-connect-plugins` jar에 있다 |
 | 워커 설정 | `/opt/kafka/config/connect-distributed-{env}.properties` (`root:kafka 640`) |
 | 그룹·내부 토픽 | `{env}.debezium-connect`, `{env}.debezium-connect.configs` · `.offsets` · `.status` ([kafka.md](kafka.md)) |
 | Kafka 계정 | `{env}.debezium` — 워커 자신, 이벤트 발행, 토픽 조회 모두 이 계정 |
@@ -139,7 +159,7 @@ running-service ──INSERT──▶ Postgres
 
 | 무엇 | 어디서 | 정상 |
 |---|---|---|
-| 커넥터 상태 | Connect 서버에서 `GET /connectors/{env}-outbox/status` | 커넥터·태스크 모두 `RUNNING` |
+| 커넥터 상태 | Connect 서버에서 `GET /connectors/{env}-outbox/status` (prod는 `prod-running-outbox` · `prod-ai-outbox`도) | 커넥터·태스크 모두 `RUNNING` |
 | 슬롯 | DB의 `pg_replication_slots` — `active`, `wal_status`, `confirmed_flush_lsn`과 현재 WAL 위치의 차이(지연) | `active = t`, `reserved`, 지연 KB 단위 |
 | heartbeat | `cdc_heartbeats`의 `max(created_at)` | 1분 이내 |
 | prod 슬롯 지연 경보 | CloudWatch `prod-cdc-replication-slot-lag` — `AWS/RDS` `OldestReplicationSlotLag`(prod DB) 최대값이 15분 연속 1GB 초과, 지표가 끊겨도 경보 → SNS `runiverse-prod-alerts` | 정상(OK) |
@@ -158,8 +178,9 @@ E2E에는 Kafka·Debezium이 없다. 새 환경에 붙이거나 설정을 바꾸
 | 카드가 없어도 슬롯 지연이 늘지 않는다(heartbeat) | ✅ | ✅ |
 | DB `DELETE`가 Kafka로 나가지 않는다 | — | ✅ |
 | 배포된 앱으로 만든 첫 카드 | ✅ test 서버 앱 → 9-2 → 메시지 | ✅ prod 앱 → 9-2 → 메시지 |
-| AI 서버가 자기 계정·그룹으로 받는다 | ✅ 실제 카드(로컬 앱 → test DB) — 음악 생성은 [ai-server/README.md](ai-server/README.md) 「지금 상태」 | AI 쪽 |
-| AI 서버 inbox가 헤더 `id`로 중복을 거른다 | AI 서버와 확인 전 | AI 서버와 확인 전 |
+| AI 서버가 자기 계정·그룹으로 받는다 | ✅ 실제 카드(로컬 앱 → test DB) — 음악 생성은 [ai-server/README.md](ai-server/README.md) 「지금 상태」 | ✅ EKS 파드 (12-12) |
+| AI 서버 inbox가 헤더 `id`로 중복을 거른다 | AI 저장소 테스트 | AI 저장소 테스트 (D-139) |
+| AI 완료 아웃박스 행 하나 → 완료 메시지 하나, 헤더 `id` = `inference_id`, key = 카드 id | 커넥터 없음 | ✅ 실제 카드 2건 (12-12, 행 → 토픽 34 · 11 ms) — 메인 그룹 LAG 0, 앱에서 재생 |
 
 - 검증 메시지를 실제 토픽에 남기지 않는다 — 확인 뒤 `kafka-delete-records`로 지운다([kafka.md](kafka.md)).
 
