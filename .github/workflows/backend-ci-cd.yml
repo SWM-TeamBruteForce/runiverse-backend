@@ -134,7 +134,7 @@ jobs:
   # E2E 테스트 진행
   runiverse-backend-e2e-test:
     name: running-service E2E 테스트 진행
-    needs: runiverse-backend-docker-build
+    needs: runiverse-backend-test
     runs-on: ubuntu-24.04
     # 컨테이너가 멈춰도 러너를 오래 붙잡지 않도록 상한을 둔다. 로컬에서도 테스트만 13분 걸린다
     timeout-minutes: 45
@@ -184,7 +184,7 @@ jobs:
   # ECR -> Private EC2 배포
   runiverse-backend-deploy:
     name: running-service 테스트 서버 배포
-    needs: runiverse-backend-e2e-test
+    needs: [runiverse-backend-docker-build, runiverse-backend-e2e-test]
     runs-on: ubuntu-24.04
 
     permissions:
