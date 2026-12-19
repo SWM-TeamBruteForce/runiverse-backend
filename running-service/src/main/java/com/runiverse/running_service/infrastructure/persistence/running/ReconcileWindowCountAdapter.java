@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 // 메인 사본 쪽 대조 창(D-131) — 세션에서 온 것만 센다. 세션 기록 · 조각 번호는 1,000,000부터라(D-90) 옛 엔진 기록과 갈린다.
-// 기록은 기본키 범위로 좁혀 인덱스를 탄다. 구간 · 콤보는 메인이 번호를 새로 매겨(D-92) 기록 · 방으로 가른다
+// 기본키 범위는 옛 엔진 기록만 빼고, end_at 인덱스가 없어 세션 기록은 창 밖 것까지, 콤보는 옛 엔진 것까지 모두 읽는다. 구간 · 콤보는 메인이 번호를 새로 매겨(D-92) 기록 · 방으로 가른다
 @Component
 @RequiredArgsConstructor
 public class ReconcileWindowCountAdapter implements CountReconcileWindowPort {
