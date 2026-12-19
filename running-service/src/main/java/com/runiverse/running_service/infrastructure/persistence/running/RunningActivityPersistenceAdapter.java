@@ -3,6 +3,7 @@ package com.runiverse.running_service.infrastructure.persistence.running;
 import com.runiverse.running_service.application.running.port.out.FinishedRunRow;
 import com.runiverse.running_service.application.running.port.out.LoadRunningActivityPort;
 import com.runiverse.running_service.domain.running.player.vo.RunningPlayerStatus;
+import com.runiverse.running_service.domain.running.room.vo.RunningRoomStatus;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -39,15 +40,24 @@ public class RunningActivityPersistenceAdapter implements LoadRunningActivityPor
     private final EntityManager entityManager;
 
     @Override
-    public int countRunningPlayers(LocalDateTime startedAfter) {
-        // JPQL의 COUNT는 Long이다
+    public int countRunningPlayers(LocalDateTime startedAfter, LocalDateTime now) {
+        // 시작은 세션만 알아 메인 방은 닫힐 때까지 MATCHED, 참가자는 결과가 올 때까지 JOINED다 —
+        // SessionRoomStartPolicy처럼 시작 시각이 지났으면 달리는 중으로 본다(D-136). JPQL의 COUNT는 Long이다
         return entityManager.createQuery("""
                         SELECT COUNT(DISTINCT p.userId)
                         FROM RunningPlayerJpaEntity p
-                        WHERE p.status = :status
-                          AND p.startAt > :startedAfter
+                        JOIN RunningRoomSessionJpaEntity s
+                          ON s.runningPlayerId = p.runningPlayerId
+                        WHERE p.deletedAt IS NULL
+                          AND s.connected = TRUE
+                          AND p.status = :joined
+                          AND s.room.status = :matched
+                          AND s.room.startAt <= :now
+                          AND s.room.startAt > :startedAfter
                         """, Long.class)
-                .setParameter("status", RunningPlayerStatus.RUNNING)
+                .setParameter("joined", RunningPlayerStatus.JOINED)
+                .setParameter("matched", RunningRoomStatus.MATCHED)
+                .setParameter("now", now)
                 .setParameter("startedAfter", startedAfter)
                 .getSingleResult()
                 .intValue();

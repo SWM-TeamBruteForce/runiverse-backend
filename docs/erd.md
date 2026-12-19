@@ -774,7 +774,6 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_combos.(first_user_id, combo_count) · (second_user_id, combo_count) | 업적 최고 콤보 — 여러 방에 걸친 내 콤보의 최댓값. 쌍의 어느 쪽에든 있을 수 있어 둘 다 두고 Postgres가 각각 읽어 합친다 |
 | scheduled_jobs.(is_sent, execute_at) | 부팅 복구 — 아직 실행되지 않은 예약 조회. `is_sent=false`가 선두라 실행이 끝난 대다수를 인덱스 단계에서 배제한다 |
 | running_players.(user_id, deleted_at) | 활성 신청 조회 — 중복 신청 검사·내 매칭 상태·러닝 시작 |
-| running_players.(status, start_at) | 홈 공지 띠의 지금 달리는 사람 수(`HOME_ACTIVITY`) — `status='RUNNING'` 등치 뒤 `start_at` 범위. **부분 인덱스로 두지 않는다** — 조회가 `status`를 파라미터로 넘겨, 범용 실행 계획에서는 부분 인덱스 조건을 증명하지 못해 인덱스를 쓰지 못한다 |
 | delete_users.(email, created_at) `WHERE email IS NOT NULL` | 보관 기간 만료 정리 — 아직 신원 정보가 남은 행 조회. **부분 인덱스다** — 엔티티 `@Index`로는 조건을 표현할 수 없어 운영 DDL에만 조건이 붙는다. `email`이 선두라 정리가 끝난 대다수를 인덱스 단계에서 배제한다. 행을 지우지 않는 테이블이라 시간이 갈수록 `created_at` 단독으로는 거의 전부를 읽게 된다 |
 
 ---

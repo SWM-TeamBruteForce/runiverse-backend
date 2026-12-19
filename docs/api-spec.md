@@ -1149,7 +1149,7 @@
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| `runningNowCount` | Integer | O | 지금 러닝 중인 사람 수. 시작 뒤 강제 종료 오프셋(현재 6시간)이 지난 러닝은 세지 않는다 — 솔로는 서버가 강제 종료하지 않아 앱이 죽으면 러닝 중으로 남는다 |
+| `runningNowCount` | Integer | O | 지금 러닝 중인 사람 수. 방 시작 시각이 지났고 아직 결과가 오지 않은 참가자를 센다 — 시작 시각이 지났지만 뛰지 않은 참가자도 결과가 올 때까지 들어간다. 시작 뒤 강제 종료 오프셋(현재 6시간)이 지난 방은 세지 않는다 |
 | `todayFinishedRuns` | Array | O | 오늘 완주 최신순 최대 3건. 없으면 빈 배열 |
 | `todayFinishedRuns[].runningRecordId` | Integer | O | 기록 ID |
 | `todayFinishedRuns[].nickname` | String | O | 첫 글자 뒤를 `**`로 가린 닉네임(`철**`). 길이와 관계없이 같은 모양이다 |
