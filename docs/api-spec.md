@@ -1984,7 +1984,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 ```
 
 - **러닝 세션 서버가 맡은 방에서 확정 뒤에 나갈 때 보낸다(D-73 · D-123)** — 확정 전(모집 중)에는 지금처럼 `POST /match-rooms/leave`(5-A)다. 확정된 방에 그 API를 부르면 `409 MATCH_LEAVE_UNAVAILABLE`이 오고(D-113), 앱은 이 메시지로 다시 보낸다. 혼자 달리기도 시작하기 전이면 이것으로 나간다
-- **옛 엔진은 이 메시지를 모른다** — `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_LEAVE"`)가 오면 옛 서버다. 지금처럼 `POST /match-rooms/leave`로 나간다
+- ~~**옛 엔진은 이 메시지를 모른다**~~ — 옛 엔진은 D-140으로 없어져 더는 오지 않는다. 옛 기록: `ERROR`(`UNSUPPORTED_MESSAGE_TYPE`, `sourceType: "RUNNING_LEAVE"`)가 오면 옛 서버였고, `POST /match-rooms/leave`로 나갔다
 - **아직 시작하지 않은 사람만 나간다** — 방이 이미 시작됐어도 본인이 `RUNNING_START`를 보내기 전이면 나갈 수 있다. 시작한 뒤에는 `RUNNING_LEAVE_UNAVAILABLE`로 거절된다 — 그만두려면 `RUNNING_FINISH`(`forced=true`)를 보낸다
 - **판정은 `POST /match-rooms/leave`의 확정 후 이탈과 같다** — 매칭 방이고 나가기 전 인원이 2명 이상이면 페널티(쿨다운)가 붙는다. 혼자 남은 방 · 초대 방 · 혼자 달리기는 면제다. 인원이 하나 줄고, 0명이 되면 방이 취소로 닫힌다
 - **대기 입장(`RUNNING_WAIT`) 없이 보내도 된다** — 같은 연결이 대기 입장했으면 그 연결은 방에서 빠져 이후 대기 알림을 받지 않는다. 상대에게 `DISCONNECTED`는 가지 않는다
