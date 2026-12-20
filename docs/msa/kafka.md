@@ -171,7 +171,7 @@ running-service는 받기만 한다(프로듀서 없음 — 보내기는 Debeziu
 | 변수 | 예 | 설명 |
 |---|---|---|
 | `KAFKA_ENV` | `test` | `{env}` 값(위 「이름 — 환경 접두어 `{env}`」). **기본값이 없고 `dev`·`test`·`prod`가 아니면 기동하지 않는다.** Parameter Store `/runiverse/test/KAFKA_ENV`(`test`) · `/runiverse/deploy/KAFKA_ENV`(`prod`). 로컬은 **붙는 DB의 환경**을 따른다([cdc.md](cdc.md) 「`KAFKA_ENV`는 기계가 아니라 DB를 따른다」) |
-| `KAFKA_CONSUMER_ENABLED` | `true` | 구독을 켠다(러닝 결과 · 탈퇴 정리 완료는 각자의 값도 켜야 뜬다). **기본값이 없어 없으면 기동하지 않는다.** `false`면 리스너·오류 처리기를 만들지 않아 아래 값을 보지 않는다(로컬 — E2E는 compose의 평문 브로커로 켠다). `true`면 아래 네 값이 모두 있고 CA 파일을 읽을 수 있어야 기동한다 — 빠진 변수 이름만 알리고 값은 싣지 않는다. Parameter Store test·deploy 모두 `true` |
+| `KAFKA_CONSUMER_ENABLED` | `true` | 구독을 켠다(러닝 결과 · 탈퇴 정리 완료는 각자의 값도 켜야 뜬다). **기본값이 없어 없으면 기동하지 않는다.** `false`면 리스너·오류 처리기를 만들지 않아 아래 값을 보지 않는다(로컬 — E2E는 compose의 평문 브로커로 켠다). `true`면 아래 네 값이 모두 있고 CA 파일을 읽을 수 있어야 기동한다(평문 브로커면 `KAFKA_BOOTSTRAP_SERVERS`만 본다) — 빠진 변수 이름만 알리고 값은 싣지 않는다. Parameter Store test·deploy 모두 `true` |
 | `KAFKA_BOOTSTRAP_SERVERS` | `<브로커 VPC 주소>:9092` | 인증서 SAN과 같은 주소 |
 | `KAFKA_SASL_USERNAME` | `test.running-service` | `{env}.running-service` |
 | `KAFKA_SASL_PASSWORD` | | 시크릿(SecureString) — 로그·출력에 남기지 않는다 |

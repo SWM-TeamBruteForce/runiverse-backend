@@ -2,7 +2,7 @@
 
 러닝 세션을 메인 서버에서 떼어 내는 근거를 깨 보려는 2차 캠페인의 하네스 설계다. 실제 앱처럼 방 단위로 붙고 끊기는 클라이언트, 시드와 스텁, 장애 스크립트, 무결성 검사, 그리고 각 지표를 어느 파일이 계산하는지를 적는다. 1차 캠페인(`load_test/` 바로 아래, Redis vs RDS)은 고치지 않고 두며, 그 숫자는 run id를 달아 기준선으로만 쓴다 (D-25).
 
-> 상태: 12-10에 합친 회차(`k6/scenarios/combined.js` · `sc0-ramp.js`, `scripts/run-combined.sh`)로 14회를 쟀다 — 결과는 [RESULTS.md](RESULTS.md). 아래 설계 중 만든 것은 「목적 · 구성」 표의 `있음` 줄뿐이고, 장애 스크립트(`chaos/`) · `gate.sh` · SC6 · SC7 · SC14는 만들지 않은 채 측정 환경을 지웠다(12-11). 아래는 측정 전에 적은 설계다.
+> 상태: 12-10에 합친 회차(`k6/scenarios/combined.js` · `sc0-ramp.js`, `scripts/run-combined.sh`)로 14회를 쟀다 — 결과는 [RESULTS.md](RESULTS.md). 아래 설계 중 만든 것은 「목적 · 구성」 표의 `있음` 줄과 `k6/scenarios/sc0-ramp.js` · `scripts/reset-v2.sh`뿐이고, 장애 스크립트(`chaos/`) · `gate.sh` · SC6 · SC7 · SC14는 만들지 않은 채 측정 환경을 지웠다(12-11). 아래는 측정 전에 적은 설계다.
 
 | 무엇 | 어디 |
 |---|---|

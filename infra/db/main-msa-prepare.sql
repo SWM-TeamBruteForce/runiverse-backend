@@ -64,7 +64,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_saga_instance_pending_target
     ON saga_instances (saga_type, target_id) WHERE state = 'PENDING';
 
 ALTER TABLE scheduled_jobs ADD COLUMN IF NOT EXISTS failed_attempts int NOT NULL DEFAULT 0;
--- 2컬럼 UNIQUE면 3컬럼으로 — 강제 종료 다시 걸기의 새 행 INSERT가 실패한다
+-- 2컬럼 UNIQUE면 3컬럼으로 — 엔티티의 uk_scheduled_job(job_type, target_id, execute_at)과 맞춘다(다시 걸던 강제 종료는 D-140에 지웠다)
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_constraint
