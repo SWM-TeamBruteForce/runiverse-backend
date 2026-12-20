@@ -724,7 +724,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 |---|---|---|
 | record_cards.visibility | FRIENDS / PUBLIC / PRIVATE | 카드별 개별 저장 — 친구만 / 전체 / 나만 |
 | record_cards.activity_type | DAILY / TRAVEL / RACE | 일상 / 여행 / 대회 — 카드 단위. AI 음악 생성 입력 |
-| outbox_events.aggregate_type | RECORD_CARD | 이벤트를 만든 대상 — 지금은 기록 카드뿐. 대상이 늘면 값을 더한다 |
+| outbox_events.aggregate_type | RECORD_CARD / RUNNING_ROOM / USER | 이벤트를 만든 대상 — 기록 카드 / 방 확정 / 사용자 변경 · 탈퇴 정리 요청. 대상이 늘면 값을 더한다 |
 | record_cards.base_music_status · record_card_images.music_status | GENERATING / COMPLETED / FAILED | 생성 중 / 완료(AI가 준 key가 있다) / 생성 실패. 완료·실패는 완료 이벤트로만 정해지고, 수정(설명이 바뀐 사진)·다시 만들기(실패한 음악)가 요청 전에 생성 중으로 되돌린다 |
 | users.profile_visibility | FRIENDS / PUBLIC | 지인 마스킹 — FRIENDS는 `user_relationships`로 직접 판정 |
 | user_relationships.type | NONE / FRIEND / FRIEND_REQUEST_SENT / FRIEND_REQUEST_RECEIVED / BLOCKED | 행 주인 관점의 관계 — 관계 없음(끝난 관계) / 친구 / 보낸 요청 / 받은 요청 / 내가 차단함. API `relationshipType`과 같은 값(`BLOCKED`는 차단 구현 때 API에 추가). 행이 없어도 `NONE`이다 |

@@ -35,7 +35,7 @@
 
 ### 언제 쓰는가
 
-- **이벤트를 만든 저장과 같은 트랜잭션에서 쓴다** — 포트는 `@Transactional` 메서드 안에서 부른다. S3 확인처럼 트랜잭션 밖에서 도는 단계에서 부르지 않는다. 지금은 `RecordCardDraftSaver.save()`(작성 확정)·`RecordCardEditor.apply()`(수정)·`RetryRecordCardMusicHandler.handle()`(다시 만들기)다.
+- **이벤트를 만든 저장과 같은 트랜잭션에서 쓴다** — 포트는 `@Transactional` 메서드 안에서 부른다. S3 확인처럼 트랜잭션 밖에서 도는 단계에서 부르지 않는다. 지금은 `RecordCardDraftSaver.save()`(작성 확정)·`RecordCardEditor.apply()`(수정)·`RetryRecordCardMusicHandler.handle()`(다시 만들기), 방 확정의 `RoomConfirmedPublisher`, 사용자 변경의 `ChangeNicknameHandler`·`ChangeProfileImageHandler`·`DeleteProfileImageHandler`·`AccountRemover`, 탈퇴 정리 요청의 `AccountDeletionRequester`·`AccountCleanupResender`다.
 - **실제로 새로 저장했을 때만 쓴다** — 재시도·이미 처리된 요청·409로 끝나는 경로는 쓰지 않는다. 9-2는 카드 저장 결과가 `CREATED`일 때만 부르고, 확정된 초안을 다시 부른 재시도는 저장 전에 돌아가 이벤트를 다시 쓰지 않는다. 수정은 음악 재료가 바뀌었을 때만, 다시 만들기는 `FAILED`인 음악이 있을 때만 쓴다.
   - 이 규칙이 앱 쪽 중복을 막는다. 이벤트 ID는 막지 못한다 — 다시 쓰면 새 ID를 가진 다른 이벤트가 된다.
 - **앱은 Kafka로 직접 보내지 않는다** — 커밋 뒤 직접 발행도, 아웃박스와 직접 발행을 함께 쓰는 것도 하지 않는다. running-service에는 Kafka 프로듀서가 없다.
@@ -132,7 +132,7 @@ AI 서버로 가는 요청 이벤트의 inbox는 **AI 서버가 맡는다.** run
 
 ### 검증 — 테스트가 못 보는 것
 
-E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환경에 붙이거나 설정을 바꾸면 직접 확인한다. 로컬 앱으로 붙는 방법은 [kafka.md](kafka.md) 「로컬 앱으로 붙기」.
+E2E는 compose의 평문 Kafka · Debezium으로 메인 · 세션 리스너를 켜 러닝 세션 이벤트(방 확정 · 결과 · 탈퇴 정리)를 실제로 주고받는다. 음악 완료는 AI 서버가 없어 E2E가 보지 않는다. SASL · 배포 클러스터처럼 새 환경에 붙이거나 설정을 바꾸면 직접 확인한다. 로컬 앱으로 붙는 방법은 [kafka.md](kafka.md) 「로컬 앱으로 붙기」.
 
 | 확인 | 로컬 앱 → 개발 클러스터 | test | prod |
 |---|---|---|---|
@@ -164,8 +164,11 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 |---|---|---|---|---|
 | `record-card.music.requested` | running-service → AI | 9-2 작성 확정, 9-3 수정(바로 반영·9-2 수정 확정), 9-6 다시 만들기 | `RecordCardDraftSaver`·`RecordCardEditor`·`RetryRecordCardMusicHandler` → `RequestRecordCardMusicPort` → `RecordCardMusicOutboxAdapter` | AI 서버 inbox — 헤더 `id` — 제안 (D-09), AI 서버와 확인 전 |
 | `record-card.music.generated` | AI → running-service | AI 서버가 음악을 만든 뒤 | `RecordCardMusicGeneratedListener` → `RecordCardMusicGeneratedMessageMapper`(검사·Command 변환) → `CompleteRecordCardMusicUsecase` → `CompleteRecordCardMusicHandler`(`RecordInboxEventPort` → `InboxEventAdapter`) | running-service inbox — 헤더 `id`(= `inference_id`) + 상태 규칙 |
-| `running-room.confirmed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-1) | `RoomConfirmedListener` → `RoomConfirmedMessageMapper` → `ConfirmRunningRoomUsecase` → `ConfirmRunningRoomHandler`(inbox → `RunningRoom.confirm` → 없을 때만 넣기 → 예약) | 세션 inbox — 헤더 `id` + 방 번호 '없을 때만 넣기'. 처리 못 하면 보관(D-105) |
-| `user.changed` | running-service → running-session-service | (메인 쪽 쓰기는 「아웃박스 일반화」 뒤 — api-spec 14-2) | `UserChangedListener` → `UserChangedMessageMapper` → `ChangePlayerProfileUsecase` → `ChangePlayerProfileHandler`(inbox → 진행 중 참가의 프로필 사본) | 세션 inbox — 헤더 `id`. 처리 못 하면 건너뜀 |
+| `running-room.confirmed` | running-service → running-session-service | 모집 마감 · 혼자 달리기 생성 — `RoomConfirmedPublisher` → `RoomConfirmedOutboxAdapter` (api-spec 14-1) | `RoomConfirmedListener` → `RoomConfirmedMessageMapper` → `ConfirmRunningRoomUsecase` → `ConfirmRunningRoomHandler`(inbox → `RunningRoom.confirm` → 없을 때만 넣기 → 예약) | 세션 inbox — 헤더 `id` + 방 번호 '없을 때만 넣기'. 처리 못 하면 보관(D-105) |
+| `running-room.result` | running-session-service → running-service | 참가자 끝 · 방 닫힘 — 세션 `ParticipantResultOutboxAdapter` · `RoomCombosOutboxAdapter` (api-spec 14-3 · 14-4) | `RunningRoomResultListener` → `RunningRoomResultMessageMapper` → `ApplyParticipantResultUsecase` · `ApplyRoomCombosUsecase` | 메인 inbox — 헤더 `id`. 처리 못 하면 보관(D-110) |
+| `account-cleanup.requested` | running-service → running-session-service | 탈퇴 접수 · 다시 보내기 — `AccountDeletionRequester` · `AccountCleanupResender` → `AccountCleanupRequestedOutboxAdapter` (api-spec 14-5) | 세션 `AccountCleanupRequestedListener` → `AccountCleanupRequestedMessageMapper` → `CleanUpAccountUsecase` | 세션 inbox — 헤더 `id`. 처리 못 하면 보관 |
+| `account-cleanup.completed` | running-session-service → running-service | 정리 끝 — 세션 `AccountCleanupCompletedOutboxAdapter` (api-spec 14-6) | `AccountCleanupCompletedListener` → `AccountCleanupCompletedMessageMapper` → `CompleteAccountDeletionUsecase` | 메인 inbox — 헤더 `id`. 처리 못 하면 보관(D-126) |
+| `user.changed` | running-service → running-session-service | 닉네임 · 프로필 사진 변경, 탈퇴 끝 — `ChangeNicknameHandler` 등 → `UserChangedOutboxAdapter` (api-spec 14-2) | `UserChangedListener` → `UserChangedMessageMapper` → `ChangePlayerProfileUsecase` → `ChangePlayerProfileHandler`(inbox → 진행 중 참가의 프로필 사본) | 세션 inbox — 헤더 `id`. 처리 못 하면 건너뜀 |
 
 ## 로컬 가짜 AI (음악 완료)
 
@@ -212,4 +215,4 @@ E2E는 `KAFKA_CONSUMER_ENABLED=false`라 리스너가 뜨지 않는다. 새 환�
 | 단위 (받는 쪽) | 중복은 아무것도 바꾸지 않는가, 결과에 있고 `GENERATING`인 음악만 바꾸는가 | `CompleteRecordCardMusicHandlerTest` · `RecordCardMusicUpdateTest` |
 | 단위 (받는 쪽) | 처음이면 1줄, 다시 오면 0줄로 판정하는가 / 접속 값이 없으면 기동을 막고, 잠깐 생긴 DB 문제(감싼 모양과 상관없이 SQLState로)만 다시 받고 나머지는 건너뛰는가 | `InboxEventAdapterTest` · `KafkaConsumerConfigTest` |
 
-- **테스트가 통과해도 검증되지 않는 것** — CDC가 실제로 발행하는지, 헤더·key·토픽이 컬럼대로 나가는지, 배포 DB의 CHECK, 리스너가 실제 브로커에서 받는지와 `ON CONFLICT` SQL. E2E 스택에는 Kafka·Debezium이 없다 — 직접 확인하는 항목은 [cdc.md](cdc.md) 「검증 — 테스트가 못 보는 것」(보내는 쪽)과 위 「받는 쪽 — Inbox」 「검증 — 테스트가 못 보는 것」.
+- **테스트가 통과해도 검증되지 않는 것** — CDC가 실제로 발행하는지, 헤더·key·토픽이 컬럼대로 나가는지, 배포 DB의 CHECK, 리스너가 실제 브로커에서 받는지와 `ON CONFLICT` SQL — 러닝 세션 이벤트는 E2E가 compose의 Kafka · Debezium으로 보고, 음악 요청 · 완료와 배포 환경은 직접 확인한다. 직접 확인하는 항목은 [cdc.md](cdc.md) 「검증 — 테스트가 못 보는 것」(보내는 쪽)과 위 「받는 쪽 — Inbox」 「검증 — 테스트가 못 보는 것」.
