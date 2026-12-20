@@ -7,8 +7,9 @@
   - 시각은 첫 좌표가 2026-08-27 19:00:00 KST가 되도록 옮긴다 — 좌표 사이 간격은 그대로다.
 남기는 것: 순번 · 고도 · 정확도 · 속도 · 방향(돌린 만큼 더함) · 케이던스 · 페이스 · 일시정지 구간 번호.
 
-원본 파일은 저장소 밖에 둔다. 넣은 뒤에는 메인에서 기대값을 만든다:
-  cd running-service && GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun
+원본 파일은 저장소 밖에 둔다. 넣은 뒤에는 입력을 세션 저장소 contracts/에도 복사하고,
+세션 저장소에서 기대값을 만들어 두 저장소 contracts/에 넣는다(옛 엔진을 지운 뒤, D-140):
+  GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun
 
 사용법:
     python3 .claude/skills/spec-check/scripts/anonymize_track.py 원본.json --name real-5k-01 \

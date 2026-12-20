@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """골든 트랙 합성 입력 만들기 — contracts/golden-tracks/<시나리오>/input.json.
 
-같은 씨앗이면 같은 파일이 나온다. 시나리오를 더하거나 고친 뒤에는 메인에서 기대값을 다시 만든다:
-  cd running-service && GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun
+같은 씨앗이면 같은 파일이 나온다. 시나리오를 더하거나 고친 뒤에는 입력을 세션 저장소 contracts/에도 복사하고,
+세션 저장소에서 기대값을 다시 만들어 두 저장소 contracts/에 넣는다(옛 엔진을 지운 뒤, D-140):
+  GOLDEN_UPDATE=true ./gradlew test --tests '*GoldenTrackEquivalenceTest' --rerun
 
 입력 형식은 S3 원본 트랙 봉투(TrackPoint.SCHEMA_VERSION 2)에서 방 · 사용자 식별자를 뺀 것이다 —
 익명화한 실제 트랙(anonymize_track.py)도 같은 형식이라 같은 테스트가 읽는다.
