@@ -242,7 +242,7 @@ M0에서 모놀리스에 먼저 넣는 것은 F1 · F3 · F5–F9 — `정함 (D
 - [x] F1 끝내기 구조 (D-79, D-82) — 코드 · 단위 · 통합 · E2E 11-25(두 인스턴스: 임대가 인스턴스를 넘어 보이고, 다른 인스턴스로 다시 붙어 끝내도 기록이 하나다). 탈퇴 정리가 임대에 막히면 500이 아니라 503 `ACCOUNT_DELETION_UNAVAILABLE`로 돌려보낸다(11-25 수정 — 정리 중 끝내기를 부르는 경로가 '처리 중' 예외를 받지 못했다). 효과는 M5 뒤 A′ 측정에서 1차 run 14와 대략 견준다(D-95)
 - [x] F3 강제 종료 (D-83) — 코드 · 단위 · 통합 · E2E 11-25(두 인스턴스: 두 번째 인스턴스를 SIGTERM으로 재시작한 뒤 기동 복구가 미출석 이탈 · 러너 확정 · 방 닫기 · 1분 뒤 다시 걸기를 한다)
 - [x] F5 Hikari 명시 (D-66) — E2E 11-25: 누수 경고 0 · 대기 시간 초과 0 · 최장 사용 0.33초
-- [x] F6 health 그룹 (D-66) — E2E 11-25(두 인스턴스 probe UP). Redis를 멈추면 기존 health는 15초 넘게 답하지 않고 readiness는 바로 UP. **남은 것: 배포 뒤 test · prod 대상 그룹 검사 경로를 `/api/v1/actuator/health/readiness`로 바꾸기(개발자)**
+- [x] F6 health 그룹 (D-66) — E2E 11-25(두 인스턴스 probe UP). Redis를 멈추면 기존 health는 15초 넘게 답하지 않고 readiness는 바로 UP. 운영 대상 그룹 검사 경로는 12-11 14:57에 `/api/v1/actuator/health/readiness`로 바꾸고 6분 동안 healthy를 확인했다
 - [x] F7 러닝 방 채널 전용 컨테이너 + 상한 있는 실행기 (D-66) — E2E 11-25 · 두 줄(D-87) E2E 11-30
 - [x] F8 힙 비율 (D-66) — 11-25 이미지에서 기본 50 · 덮어쓰기 40 확인, E2E는 F9와 함께
 - [x] F9 graceful 종료 (D-85) — 11-25 컨테이너 `docker stop`에 'Graceful shutdown complete'(남은 일이 없으면 0.4초), 두 인스턴스 E2E에서 두 번째 인스턴스를 SIGTERM으로 재시작. 나눠 닫기는 EKS. **남은 것: prod 시작 템플릿 `docker run --stop-timeout`이 30초인지 확인(개발자)**
