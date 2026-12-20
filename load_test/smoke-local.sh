@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # 로컬 smoke — 스크립트가 끝까지 도는지만 본다(성능 수치는 의미 없다).
+# 1차 캠페인 기록이라 고치지 않는다(D-25) — 러닝 DB · 세션 Redis를 compose에 더한 40cb8f0a(12-02) 전 커밋에서만 돈다.
+# 그 뒤로는 compose 변수가 비고, 러닝 WS(/ws/running)가 메인에서 세션으로 옮겨 가 돌지 않는다.
 # e2e용 docker compose 스택(postgres·redis·localstack·app)을 그대로 띄우고
 # 시드 → k6(도커) → 상태 저장소 메트릭 출력 → 정리 순서로 진행한다.
 #
