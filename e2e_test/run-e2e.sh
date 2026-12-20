@@ -19,7 +19,7 @@ export E2E_APP_CONTAINER="${E2E_APP_CONTAINER:-runiverse-e2e-app}"
 # true면 두 번째 인스턴스(8081)를 띄워 MultiInstanceE2eTest까지 돌린다 — 기본은 한 대
 readonly MULTI_INSTANCE="${E2E_MULTI_INSTANCE:-false}"
 readonly SECOND_BASE_URL="http://localhost:8081/api/v1"
-# 세션은 프록시가 아직 보내지 않는다(M1) — 기동만 직접 확인한다
+# 세션 기동은 프록시를 거치지 않고 세션 포트로 직접 확인한다
 readonly SESSION_BASE_URL="http://localhost:8090/api/v1"
 readonly SECOND_SESSION_BASE_URL="http://localhost:8091/api/v1"
 readonly STARTUP_RETRIES=60

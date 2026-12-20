@@ -6,7 +6,7 @@ set -eu
 
 CONNECT_URL="${CONNECT_URL:-http://connect:8083}"
 CONNECTOR_DIR="${CONNECTOR_DIR:-/connectors}"
-# 등록할 커넥터 이름(파일 이름에서 .json 뺀 것) — 옛 엔진 구성은 러닝 DB가 없어 메인 것만 넘긴다
+# 등록할 커넥터 이름(파일 이름에서 .json 뺀 것)
 CONNECTORS="${CONNECTORS:-main-outbox running-outbox}"
 RETRIES=60
 
