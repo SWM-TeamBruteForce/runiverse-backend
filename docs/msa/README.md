@@ -106,8 +106,8 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 
 | 서비스 | 맡는 것 (지금) | 갖는 데이터 (지금) |
 |---|---|---|
-| 메인 서버 (running-service) | 앱 API 전부 — 러닝 세션(WebSocket)도 여기서 돈다. 기록 카드 저장, 음악 생성 상태 | Postgres — 사용자·매칭·러닝 기록·기록 카드의 정본. Redis(EC2 한 대) — 러닝 실시간 상태·토큰·pub/sub |
-| 러닝 세션 서버 | 없음 — 계획 | 없음 |
+| 메인 서버 (running-service) | 러닝 WebSocket을 뺀 앱 API — 매칭 · 방 확정, 끝난 기록 조회(사본), 기록 카드 저장, 음악 생성 상태, 탈퇴 지휘 | Postgres — 사용자·매칭·기록 카드의 정본과 러닝 기록 사본. Redis(EC2 한 대) — 토큰·pub/sub |
+| 러닝 세션 서버 | 명단이 정해진 뒤의 러닝 — 러닝 WebSocket · 끝내기 · 강제 종료(D-140) | 러닝 DB — 러닝 기록 정본 · 아웃박스 · inbox. 세션 Redis — 러닝 실시간 상태 |
 | AI 전용 서버 | 음악 생성 (모델·추론 인프라 포함) | 자기 저장소(inbox 포함) — [ai-server/architecture.md](ai-server/architecture.md) 「경계」 |
 | Debezium (Kafka Connect) | 커밋된 아웃박스 행을 Kafka로 발행 | 없음 — 어디까지 보냈는지는 복제 슬롯과 Connect 오프셋 |
 | Kafka | 서비스 사이 이벤트 전달 | 이벤트 7일 보관 |
