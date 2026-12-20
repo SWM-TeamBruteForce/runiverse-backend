@@ -72,7 +72,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
     │                                    ▲
     │                                    │ 동기 호출 ── 허용 목록만
     │                                    ▼
-    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket (끝내기 응답에 내 결과)
+    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket
                                   명단 확정 뒤 대기 · 이탈 · 러닝 · 끝내기 · 강제 종료
                                   ├ 세션 Redis (EC2, AOF)
                                   ├ 러닝 DB (RDS) ── 러닝 기록 정본 · 아웃박스 · inbox
@@ -95,7 +95,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 메인 ↔ 세션 이벤트 — 방 확정 · 사용자 변경 · 참가자 결과 · 탈퇴 정리 요청 · 완료 · 방 콤보 | 정함 (D-71, D-72, D-89, D-92) — 이름 · 본문은 api-spec 14장을 쓸 때 | [running-session-service/architecture.md](running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 |
 | 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 테이블 그대로 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「메인 사본과 반영」 |
 | 결과 이벤트를 받기 전에 처리 못 한 메시지 모으기 · 건너뜀 알람 · 대조 | 정함 (D-51) — DLT 토픽인지 보관 테이블인지는 정하지 않음 | [running-session-service/consistency.md](running-session-service/consistency.md) 「대조」 |
-| ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인 결과는 끝내기 응답에 | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 「결과 조회」 |
+| ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인도 6-1을 다시 받는다(끝내기 응답에 싣지 않음, D-138) | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 「결과 조회」 |
 | 동기 호출 — 허용 목록만 | 정함 (D-52) — 호출 1 버림 (D-98) · 2 버림 (D-89, 비동기 이벤트로) · 3 버림 (D-73) · 나머지 제안 (D-53) | [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」 |
 | 서비스 사이 saga — 러닝 중 계정 탈퇴 하나 | 정함 (D-43, D-44, D-89) — 메인 오케스트레이션, 진행표 `saga_instances`, 정리 완료를 받은 뒤 삭제 | [running-session-service/consistency.md](running-session-service/consistency.md) 「계정 탈퇴 saga」 |
 | 플랫폼 — RDS 둘 · Redis 서비스마다 EC2 · Kafka EC2 한 대 · 추적 OTel 에이전트 | 정함 (D-48 · D-49 · D-50 · D-55) — 브로커 셋 · Strimzi · MSK는 정하지 않음 | [platform.md](platform.md) |

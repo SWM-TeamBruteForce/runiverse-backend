@@ -81,7 +81,7 @@ class SessionRunningFinishE2eTest extends E2eTestSupport {
             // when - 그래도 끝낸다
             chulsuSocket.send("RUNNING_FINISH", Map.of("forced", true));
 
-            // then - ack는 빈 data다(내 결과는 M4 계약 변경 때 싣는다)
+            // then - ack는 빈 data다(내 결과는 싣지 않고 앱이 6-1을 다시 받는다, D-138)
             assertThat(data(chulsuSocket.await("RUNNING_FINISHED", FINISH_TIMEOUT))).isEmpty();
             awaitProgressStatus(youngheeSocket, chulsu, "FINISHED");
             // 두 사람 매칭 방의 80% 미만 종료 — 페널티 이탈, 쿨다운이 붙는다
