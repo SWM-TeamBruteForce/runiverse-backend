@@ -4,6 +4,9 @@
 ### IDE ###
 .idea
 
+### Python ###
+__pycache__/
+
 ### Claude Code ###
 .claude/settings.local.json
 .context/
