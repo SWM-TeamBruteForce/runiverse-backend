@@ -204,7 +204,7 @@
 
 ### 14. 서비스 사이 계약 — 메인 ↔ 러닝 세션 (Kafka, 내부 — 앱은 부르지 않는다)
 
-`제안` — 러닝 세션 분리(M2–M3)에서 만든다. 아직 구현 전이다.
+러닝 세션 분리(M2–M3)에서 만들었다 — 다섯 토픽 모두 메인 · 세션 양쪽에 있다.
 
 | 토픽 | 방향 | 이벤트 |
 |---|---|---|
@@ -584,7 +584,7 @@
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 비밀번호가 맞은 뒤에 본다 — 틀리면 위 401이다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 비밀번호가 맞은 뒤에 본다 — 틀리면 위 401이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -649,7 +649,7 @@
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -718,7 +718,7 @@
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -789,7 +789,7 @@
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 계정이 남아 있어 다시 가입하려 해도 기존 계정으로 잡혀 이 응답이다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요
 
@@ -840,7 +840,7 @@
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 탈퇴가 refresh를 지우기 직전에 읽은 요청이 여기까지 올 수 있다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 탈퇴가 refresh를 지우기 직전에 읽은 요청이 여기까지 올 수 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 불필요 (refreshToken 자체가 자격증명)
 
@@ -1298,7 +1298,7 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 필요
 
@@ -1377,7 +1377,7 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 }
 ```
 
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 필요
 
@@ -1421,7 +1421,7 @@ data:{"runningNowCount":3,"todayFinishedRuns":[{"runningRecordId":101,"nickname"
 - **에러 (409 Conflict)**
   - `RUNNING_ALREADY_IN_PROGRESS` — 진행 중인 러닝이나 활성 매칭 신청이 있다
   - `ONBOARDING_NOT_COMPLETED` — 온보딩 전이라 쓸 페이스가 없다
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 필요
 
@@ -1627,7 +1627,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 ```
 
 - 페이스를 입력받지 않고 온보딩 값을 쓰기 때문에, 값이 없으면 매칭 조건을 만들 수 없어 신청을 받지 않는다
-- **에러 (403 Forbidden — 탈퇴 처리 중, 세션 엔진만)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
+- **에러 (403 Forbidden — 탈퇴 처리 중)**: `ACCOUNT_DELETION_IN_PROGRESS` — 다른 기기의 access 토큰은 만료 전까지 살아 있다. 본문은 12-4 「탈퇴 처리 중」
 
 - **인증**: 필요
 
@@ -4597,7 +4597,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
   - **삭제**: `user_onboardings`(값은 `delete_users`로 스냅샷 후)/`user_devices`/`oauth_users`(`login_type` 판정 후 — 먼저 지우면 `LOCAL`로 보인다)/`user_relationships`(양쪽).
   - **DB 밖**: 리프레시 토큰 삭제 + 액세스 토큰 블랙리스트 등록, S3 프로필·배경 사진과 기록 카드 사진·음악(`record-cards/{userId}/`) 90일 뒤 삭제, GPS 원본 유지, 카카오 unlink(`provider_id` 선확보).
   - `delete_users`의 `email`·`nickname`은 90일 뒤 `NULL`로 갱신한다(행은 유지).
-- **세션 엔진일 때 (D-125)** — 엔진 스위치(D-102)가 `SESSION`이면 위 동작을 한 번에 하지 않고 나눠 한다. 응답은 같은 `204`다
+- **나눠서 한다 (D-125)** — 위 동작을 한 번에 하지 않고 나눠 한다. 확정 뒤(`MATCHED` · `STARTED`) 참가의 정리는 러닝 세션이 위와 같은 기준으로 한다. 한 번에 하던 옛 엔진 탈퇴는 D-140에 지웠다. 응답은 같은 `204`다
   - **접수 (이 요청)**: 모집 중(`MATCHING`) 방의 신청만 여기서 대기 취소처럼 닫는다(쿨다운 없음). 확정된 방은 러닝 세션 몫이라 손대지 않는다. 탈퇴 saga(`saga_instances`)를 열고 러닝 세션에 정리를 요청(14-5)한 뒤, 토큰을 지금 무효화한다
   - **삭제 (정리 완료 뒤)**: 러닝 세션이 진행 중인 참가를 정리하고 정리 완료(14-6)를 보내면 그 결과를 반영한 뒤 위 스냅샷 · 삭제를 한다. 보통 몇 초다
   - **탈퇴 처리 중**: 접수부터 삭제까지 계정이 남아 있다. 그 사이 로그인(1-4 ~ 1-7, 다시 가입 포함) · 토큰 재발급(1-8) · 자리를 만드는 요청(매칭 신청 · 4-1 · 4-3 · 혼자 달리기)은 `403`이다. 같은 이메일로 로컬 가입(1-3)하면 계정이 남아 있어 기존 `409 EMAIL_ALREADY_EXISTS`다. 이미 처리 중에 다시 부르면 새로 접수하지 않고 토큰만 무효화해 `204`다
@@ -4664,7 +4664,7 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 
 앱이 부르는 API가 아니다 — 메인(running-service)과 러닝 세션 서버(running-session-service) 사이의 계약이다. 보내는 쪽은 업무 트랜잭션에서 아웃박스에 쓰고 CDC(Debezium)가 Kafka에 발행한다. 받는 쪽은 inbox로 중복을 거른다([msa/outbox-inbox.md](msa/outbox-inbox.md)). 설계 근거는 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 「메인 사본과 반영」, 결정은 D-71 · D-72 · D-89 · D-91–D-93 · D-96–D-98 · D-110 · D-111.
 
-> 상태: `제안` — M2–M3에서 만든다. 만들 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4는 메인 받기를 M2에서 만들었다(D-110 – D-112, 리스너는 기본 꺼짐) — 세션 보내기는 M3. 14-5 · 14-6은 세션 쪽(받기 · 정산 · 보내기)을 M3에서 만들었다(D-124). 메인 쪽은 14-5 보내기(D-125)와 14-6 받기(D-126, 리스너는 기본 꺼짐)를 만들었다 — 다시 보내기는 다음 단계다.
+> 상태: M2–M3에서 만들었다. 바꿀 때 이 장을 고치고, 바뀐 것은 결정 기록에 먼저 쓴다. 14-1 · 14-2는 M2에서 만들었고(메인 보내기 · 세션 받기), 14-3 · 14-4는 메인 받기를 M2(D-110 – D-112, 리스너는 기본 꺼짐) · 세션 보내기를 M3에서 만들었다. 14-5 · 14-6은 세션 쪽(받기 · 정산 · 보내기)을 M3에서 만들었다(D-124). 메인 쪽은 14-5 보내기(D-125) · 다시 보내기(D-127)와 14-6 받기(D-126, 리스너는 기본 꺼짐)를 만들었다.
 
 | 토픽 | 방향 | 단위 | 파티션 키 | 받는 쪽이 못 처리하면 |
 |---|---|---|---|---|
@@ -4683,12 +4683,12 @@ data: {"runningRoomId":125,"status":"MATCHED", ...}
 - **이벤트 ID는 Kafka 헤더 `id`** — 아웃박스 `outbox_event_id`(UUIDv7). 받는 쪽 inbox가 `(topic, id)`로 거른다. 탈퇴 정리는 `saga_id`가 본문에 따로 있다(14-5).
 - **같은 키 안에서만 순서가 지켜진다** — 토픽이 다르면 순서가 없다(예: 14-1과 14-2). 받는 쪽 규칙이 이것을 전제로 한다.
 - **계약은 더하기만 한다** — 저장소를 나눈 뒤(M6)에는 계약 픽스처를 양쪽 테스트가 함께 쓴다(D-47).
-- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽은 `running-room.result/`의 `participant-result`(기록 있음) · `participant-result-no-record`(노쇼 · 쿨다운) · `room-combos`다 — 지금은 메인 받기 테스트만 읽고, 세션 보내기를 만들 때 세션 테스트도 같은 파일과 본문을 비교한다.
+- **정본은 저장소 루트 `contracts/kafka/{토픽}/` 픽스처다** — 보내는 쪽 · 받는 쪽 테스트가 같은 파일을 읽는다. 아래 예시는 읽기용이라 어긋나면 픽스처가 맞고, 픽스처를 고칠 때 예시도 맞춘다. 결과 토픽은 `running-room.result/`의 `participant-result`(기록 있음) · `participant-result-no-record`(노쇼 · 쿨다운) · `room-combos`다 — 메인 받기 테스트와 세션 보내기 테스트가 같은 파일을 읽는다.
 - 이름 · 계정 · 컨슈머 그룹 · 파티션 수는 [msa/platform.md](msa/platform.md) 「새 이름」, 접속 · 토픽 설정은 [msa/kafka.md](msa/kafka.md).
 
 ### 14-1. 방 확정 — `{env}.running-room.confirmed` (메인 → 세션)
 
-**언제** — 메인이 방을 `MATCHING`에서 꺼내는 모집 마감 트랜잭션(매칭 방 시작 10분 전, 초대 방 1분 전), 혼자 달리기는 방을 만드는 트랜잭션. 엔진 스위치가 세션일 때만 쓴다(D-99).
+**언제** — 메인이 방을 `MATCHING`에서 꺼내는 모집 마감 트랜잭션(매칭 방 시작 10분 전, 초대 방 1분 전), 혼자 달리기는 방을 만드는 트랜잭션(D-99).
 
 ```json
 {

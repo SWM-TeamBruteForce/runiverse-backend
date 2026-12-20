@@ -162,7 +162,7 @@
 | start_at | timestamp | NOT NULL | 예약 시작 시각 |
 | close_at | timestamp | nullable | **방이 닫힌 시각.** `FINISHED`·`CANCELLED`로 갈 때 찍고, 그 전까지는 null이다 — 종류와 무관하게 열려 있는 방은 전부 null. 모집 마감 시각이 아니다(그건 `start_at - 오프셋`으로 계산한다) |
 | target_distance | int | nullable | 방의 목표 거리(미터). **솔로 방은 null** — 목표가 없어야 조기 종료 페널티 판정을 건너뛴다. 매칭 조건이라 **정해진 뒤에는 바뀌지 않는다**. 참가자에게서 유추하지 않고 방이 직접 가져 후보 방 조회가 단일 테이블에서 끝난다 |
-| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 시작 전까지 참가·이탈마다 갱신하고, 시작 후에는 뛴 방의 평균으로 고정한다. 러닝 세션 분리 뒤(M7)에는 확정 때 고정한다 — 확정 뒤에는 서버 · 앱 모두 읽지 않는다(D-97). 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
+| avg_pace | int | nullable | 참가자 평균 페이스(초/km). 확정 전까지 참가·이탈마다 갱신하고, 확정 때 고정한다(러닝 세션 분리, M7) — 확정 뒤에는 서버 · 앱 모두 읽지 않는다(D-97). 배정 후보의 순위 재료로 쓰고(자격 조건이 아니다 — 멀어도 매칭한다), `RoomInfo.teamAveragePaceSecondsPerKm`로도 나간다. **nullable인 이유는 시작 전에 참가자가 0이면 평균 낼 대상이 없기 때문이다** — 마지막 값을 남기지 않고 지운다(그 방은 같은 순간 `CANCELLED`로 닫힌다 — 아래 `current_player_count`) |
 | max_player_count | int | NOT NULL | 자리 수 — 매칭 `4`, 솔로 `1`, 초대 `4`. 생성 시 확정·불변 |
 | current_player_count | int | NOT NULL | 현재 인원. 생성 시 `1`, 참가·이탈마다 갱신한다. `current_player_count < max_player_count`면 들어갈 수 있다. **`1`은 정상 상태다** — 마감 전이면 계속 모집하고 마감 후면 혼자 뛴다. **인원은 이탈로만 줄어든다** — 시작 전 이탈, 시작 후에는 접속 전(`JOINED`) 참가자의 매칭 취소·탈퇴. `0`이 되면 방을 `CANCELLED`로 닫는다(빈 방이 후보로 남지 않게). 완주·조기 종료·강제 종료로는 줄지 않고, 뛰던 참가자가 모두 종료됐을 때 유효 기록 유무로 `FINISHED`/`CANCELLED`가 갈린다(아래 생명주기). 확정 후 이탈·미출석·조기 종료 제재의 면제 판정에도 쓴다 |
 | created_at / updated_at | timestamp | NOT NULL | |
@@ -661,7 +661,7 @@
 
 ### saga_instances (서비스 사이 saga 진행표)
 
-메인이 지휘하는 saga의 진행표다(D-89). 지금 종류는 세션 엔진의 계정 탈퇴 하나다 — 탈퇴 접수(12-4)가 한 줄 넣고(정리 대기), 러닝 세션의 정리 완료(14-6)를 받아 계정을 지울 때 끝으로 바꾼다. 끝나지 않은 줄이 있으면 그 사용자는 탈퇴 처리 중(`DELETING`)이다(D-125) — `users`에 상태 칸을 두지 않는다.
+메인이 지휘하는 saga의 진행표다(D-89). 지금 종류는 계정 탈퇴 하나다 — 탈퇴 접수(12-4)가 한 줄 넣고(정리 대기), 러닝 세션의 정리 완료(14-6)를 받아 계정을 지울 때 끝으로 바꾼다. 끝나지 않은 줄이 있으면 그 사용자는 탈퇴 처리 중(`DELETING`)이다(D-125) — `users`에 상태 칸을 두지 않는다.
 
 | 컬럼 | 타입 | 제약 | 비고 |
 |---|---|---|---|
@@ -683,7 +683,7 @@
 > **UNIQUE `uk_saga_instance_pending_target` `(saga_type, target_id) WHERE state = 'PENDING'`** — 끝나지 않은 건은 대상마다 하나다. 부분 인덱스라 엔티티 `@Index`로 쓸 수 없어 배포 SQL · E2E SQL(`e2e_test/sql/main-cdc.sql`)이 만든다(로컬 `update`에는 없다 — 앱은 사용자 잠금으로 먼저 줄 세운다). 탈퇴 처리 중 조회도 이 인덱스를 탄다 — 조건을 리터럴로 쓴다
 > **`payload` 칸을 두지 않는다** — D-89의 진행표에는 있었지만 탈퇴는 실을 값이 없다(D-125). 값을 싣는 종류가 생기면 그때 더한다
 > **행은 지우지 않는다** — 끝난 줄은 탈퇴 이력으로 남는다
-> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 엔진 스위치를 `SESSION`으로 켜기 전에 있어야 한다
+> **배포 DB** — test · prod 모두 손으로 만든다(maintenance-checklist) — 탈퇴 접수 코드가 이 표를 쓰므로 그 코드를 띄우기 전에 있어야 한다
 
 ## 4. delete_* (스냅샷/이력 테이블)
 
@@ -741,7 +741,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 | running_rooms.status | MATCHING / MATCHED / STARTED / FINISHED / CANCELLED | 모집 중(마감 전) / 마감 시점 확정(인원 무관, 1인도 확정) / 시작 / **유효 기록을 남기고** 종료 / 남길 기록 없이 닫힘 — 시작 전이면 항상(인원이 0이 됐거나, 한 번도 시작되지 않은 방을 강제 종료가 닫을 때 — 이때는 인원을 줄이지 않는다), 시작 후면 유효 기록이 하나도 없을 때 |
 | oauth_users.provider | GOOGLE / KAKAO / APPLE | |
 | scheduled_jobs.job_type | MATCH_CLOSE / RUNNING_REMINDER | 모집 마감 확정(`MATCHING`→`MATCHED`. 매칭 방은 `start_at - 마감 오프셋`, 초대 방은 `start_at - 초대 마감 오프셋`) / 시작 전 푸시(`start_at - 리마인더 오프셋`에 방에 남은 참가자에게 푸시 — 방 상태는 바꾸지 않는다). 곧 시작 통지 · 정각 시작 · 강제 종료는 세션이 건다(D-140) |
-| saga_instances.saga_type | ACCOUNT_DELETION | 세션 엔진 계정 탈퇴(D-89) — 종류가 늘면 값을 더한다 |
+| saga_instances.saga_type | ACCOUNT_DELETION | 계정 탈퇴(D-89) — 종류가 늘면 값을 더한다 |
 | saga_instances.state | PENDING / COMPLETED | 정리 대기(다시 보낼 시각이 있다) / 끝 |
 | delete_users.gender | MALE / FEMALE | 온보딩 스냅샷 — 온보딩 전에 탈퇴하면 null |
 | delete_users.login_type | LOCAL / GOOGLE / KAKAO / APPLE | `oauth_users.provider`에 `LOCAL`을 더한 값 — 소셜 연동이 없는 계정도 표현해야 한다 |
@@ -780,7 +780,7 @@ FK 강제 없는 독립 테이블(원본 삭제/수정된 row를 참조하므로
 
 ## 7. 러닝 DB (러닝 세션 서버)
 
-> 상태: `제안` — 러닝 세션 서버(별도 저장소 `runiverse-running-session-backend`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만든다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
+> 러닝 세션 서버(별도 저장소 `runiverse-running-session-backend`)가 혼자 쓰는 Postgres다. 메인 서비스 DB와 따로 있고, 서로의 테이블을 읽지 않는다. M2–M3에서 만들었다. 로컬 · E2E는 JPA 자동 생성 뒤 세션 앱의 `running-db-extra.sql`(IDENTITY 시작값 · publication · `cdc_heartbeats`)을 자동으로 돌리고, test · 운영은 손 SQL과 같은 파일을 사람이 돌린다. Flyway는 쓰지 않는다(D-100 · D-103).
 > 근거: 데이터 주인 [msa/running-session-service/architecture.md](msa/running-session-service/architecture.md) 「데이터 주인」, 이벤트 [api-spec.md](api-spec.md) 14장, 결정 D-24 · D-26 · D-90 · D-97 · D-98 · D-100.
 
 - **메인 §2와 같은 모양이 기본이다** — 옛 엔진 코드를 옮기고 메인 사본과 견주기 쉽게 한다. 모집 단계에만 쓰는 칼럼은 빼고, 세션에 필요한 칼럼만 더한다.
