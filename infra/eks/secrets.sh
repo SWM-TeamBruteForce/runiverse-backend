@@ -7,12 +7,14 @@ set -Eeuo pipefail
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}" AWS_PAGER=""
 NS=runiverse
 
-# stdin은 {이름: 값} JSON — Secret 매니페스트로 바꿔 넣는다
+# stdin은 {이름: 값} JSON — Secret 매니페스트로 바꿔 넣는다.
+# stringData는 서버 측 apply와 잘 맞지 않아(지운 키가 남을 수 있다) base64로 data에 넣는다
 apply_secret() {
   python3 -c '
-import json, sys
+import base64, json, sys
+data = {k: base64.b64encode(v.encode()).decode() for k, v in json.load(sys.stdin).items()}
 print(json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": sys.argv[1], "namespace": sys.argv[2]},
-                  "stringData": json.load(sys.stdin)}))' "$1" "$NS" | kubectl apply --server-side --force-conflicts -f -
+                  "data": data}))' "$1" "$NS" | kubectl apply --server-side --force-conflicts -f -
 }
 
 # 경로 아래 값을 {이름: 값} JSON으로. 둘째 인자부터는 남길 이름(없으면 전부)
