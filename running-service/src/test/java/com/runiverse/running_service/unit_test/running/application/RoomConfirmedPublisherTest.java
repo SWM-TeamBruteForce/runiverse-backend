@@ -191,7 +191,7 @@ class RoomConfirmedPublisherTest {
         // when
         boolean published = publisher.publish(matchRoom(RunningRoomType.MATCH, session(ALICE, 301L, true)));
 
-        // then -> 부르는 쪽이 메인 예약을 남길지 이 답으로 정한다(D-135)
+        // then -> 쓰지 않았다고 답한다
         assertThat(published).isFalse();
         verifyNoInteractions(publishRoomConfirmedPort);
     }

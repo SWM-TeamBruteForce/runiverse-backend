@@ -22,13 +22,14 @@ import java.time.LocalDateTime;
 
 // 도메인 테이블이 아니라 기전 테이블이다 — 무엇을 언제 실행할지만 담고 결과는 대상 테이블이 갖는다.
 // 실행 후에도 지우지 않는다: 이력이 곧 "그 시각에 실제로 돌았는가"의 근거다.
-// 세션에 넘긴 방의 러닝 예약은 돌리지 않고 실행됨으로 적는다(D-135) — sent_at이 execute_at보다 이르면 그 행이다
+// 러닝 예약(준비 · 시작 · 강제 종료)은 D-140에 지웠다 — 남은 이력 중 sent_at이 execute_at보다 이른 행은
+// 세션에 넘긴 방의 러닝 예약을 돌리지 않고 실행됨으로 적은 것이다(D-135)
 @Getter
 @Entity
 @Table(
         name = "scheduled_jobs",
         // 한 대상·종류·시각의 예약은 하나 — 인스턴스 여럿이 같은 예약을 넣으려 해도 DB가 막는다.
-        // 끝나지 않은 작업을 다시 걸면 다음 시각으로 새 행이 생긴다(강제 종료, D-83)
+        // 끝나지 않은 작업을 다시 걸면 다음 시각으로 새 행이 생긴다(D-83) — 지금 다시 거는 타입은 없다
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_scheduled_job", columnNames = {"job_type", "target_id", "execute_at"}),
         // 부팅 복구는 미실행분만 읽는다. is_sent가 선두라 끝난 대다수를 인덱스에서 배제한다

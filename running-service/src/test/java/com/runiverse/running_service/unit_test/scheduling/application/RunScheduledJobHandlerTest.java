@@ -137,7 +137,7 @@ class RunScheduledJobHandlerTest {
     @Test
     @DisplayName("실행기가 끝나지 않았다고 답하면 이 예약은 실행으로 적고 그 시각의 새 예약을 넣는다")
     void insertsRetryAsNewJob() {
-        // given -> 강제 종료에서 뛰는 사람이 남았다
+        // given -> 지금 다시 거는 실행기는 없어 가짜 실행기가 다시 할 시각을 답한다
         LocalDateTime retryAt = LocalDateTime.now().plusMinutes(1);
         matchCloseExecutor.retryAt = Optional.of(retryAt);
         givenLocked(pendingJob());
