@@ -42,7 +42,7 @@ running-service ──INSERT──▶ Postgres
 - **test와 prod는 DB 종류가 달라 준비 방법이 다르다** — 아래 「Postgres 쪽」의 표를 환경별로 따른다.
 - **test는 Kafka·DB·Connect가 한 EC2다** — WAL이 디스크를 채우면 Kafka도 같이 멈춘다.
 - **AI DB(MySQL) 커넥터는 prod에만 있다** — 아래 「AI DB(MySQL) 커넥터」. test AI 서버의 완료는 아웃박스에 남고 나가지 않는다.
-- **계획 중인 것은 이 표에 없다** — E2E compose `cdc` 프로필의 Kafka · Debezium(D-78, 개발에도 씀)과 러닝 DB 커넥터(D-24)는 [platform.md](platform.md) 「test 환경」 · 「러닝 DB CDC」에 있고, 만들어 확인한 뒤 이 표에 더한다.
+- **이 표 밖의 커넥터** — E2E compose의 Kafka · Debezium(메인 `main-outbox` · 러닝 DB `running-outbox`, D-78, 개발에도 씀)은 `e2e_test/kafka/`에, 운영 러닝 DB 커넥터(D-24)는 [platform.md](platform.md) 「러닝 DB CDC」에 있다 — 운영이 닫혀(12-13) 이 표로 옮기지 않았다.
 
 ### `KAFKA_ENV`는 기계가 아니라 DB를 따른다
 
@@ -168,7 +168,7 @@ AI 서버의 완료 이벤트를 AI DB 아웃박스에서 binlog로 읽어 완�
 
 ## 검증 — 테스트가 못 보는 것
 
-E2E에는 Kafka·Debezium이 없다. 새 환경에 붙이거나 설정을 바꾸면 직접 확인한다.
+E2E는 compose의 평문 Kafka · Debezium으로 메인 · 러닝 DB 아웃박스의 발행을 실제로 본다. 아래는 test · prod처럼 새 환경에 붙이거나 설정을 바꿀 때 직접 확인한다.
 
 | 확인 | test | prod |
 |---|---|---|

@@ -28,10 +28,9 @@ public class RunningActivityReader {
         LocalDateTime today = now.toLocalDate().atStartOfDay();
         LocalDateTime tomorrow = today.plusDays(1);
         LocalDateTime yesterday = today.minusDays(1);
-        // 솔로는 서버가 강제 종료하지 않아 앱이 죽으면 RUNNING이 영영 남는다 —
-        // 매칭·초대 방이 강제 종료되는 시간이 지난 러닝은 달리는 중으로 세지 않는다
+        // 결과가 끝내 오지 않은 방을 계속 세지 않게, 세션이 강제 종료하는 시간이 지난 방은 달리는 중으로 세지 않는다
         int runningNowCount = loadRunningActivityPort.countRunningPlayers(
-                now.minus(matchProperties.forceFinishOffset()));
+                now.minus(matchProperties.forceFinishOffset()), now);
         return new RunningActivity(
                 runningNowCount,
                 loadRunningActivityPort.loadLatestFinishedRuns(today, tomorrow, LATEST_FINISHED_RUN_LIMIT).stream()

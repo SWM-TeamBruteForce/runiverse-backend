@@ -237,7 +237,8 @@ public class RecordCardPersistenceAdapter implements FindRecordCardIdByRunningRe
                 .setParameter("runningRecordId", record.getRunningRecordId())
                 .getResultList();
 
-        // 4. 같이 뛴 사람 — 그 방에서 러닝을 출발한 참가자(6-1 players·7-1 playerCount와 같은 기준) 중 작성자를 뺀다.
+        // 4. 같이 뛴 사람 — 그 방에서 러닝을 출발한 참가자(7-1 playerCount와 같은 기준) 중 작성자를 뺀다.
+        // 6-1 players와 달리 결과가 아직 오지 않은 상대(JOINED)는 빠진다 — 결과가 오면 들어온다
         // 탈퇴자·차단 관계는 유스케이스가 거른다
         List<UUID> companionUserIds = entityManager.createQuery("""
                         SELECT player.userId

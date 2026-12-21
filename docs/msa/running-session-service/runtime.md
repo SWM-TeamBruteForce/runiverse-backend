@@ -2,7 +2,7 @@
 
 러닝 세션 서버 안에서 러닝 하나가 `RUNNING_START`부터 `RUNNING_FINISHED`까지 인스턴스 교체 · 재시작 · 배포를 지나 안전하게 가는 법을 적는다. 시작과 다시 붙기, 러닝 중 경로, 끝내기, 강제 종료와 청소기, 다중 인스턴스, 연결 시간 제한, 계획 종료, 앱이 따르는 재접속 정책이 여기 있다. 세션 안의 동작을 바꿀 때 여기서 시작한다.
 
-> 상태: 계획 — 새 엔진을 만드는 M3까지 목표 동작이다. 지금 모놀리스에서 같은 일을 하는 코드는 클래스 이름으로 적는다. 절과 행마다 `운영 중`(지금 동작을 그대로 가져간다) · `정함 (D-xx)` · `제안` · `정하지 않음`을 단다.
+> 상태: 설계 — M3에 세션 저장소 코드로 만들었다([README.md](README.md) 「진행 단계」). 모놀리스에서 같은 일을 하던 코드는 클래스 이름으로 적었다 — 그 옛 엔진은 D-140에 지웠다. 절과 행마다 `운영 중`(지금 동작을 그대로 가져간다) · `정함 (D-xx)` · `제안` · `정하지 않음`을 단다.
 
 | 무엇 | 어디 |
 |---|---|
@@ -21,7 +21,7 @@
 
 - **레이어 · 다중 인스턴스** — 레이어 규칙 ([docs/architecture.md](../../architecture.md)), 특히 「다중 인스턴스」. 저장소를 나눈 뒤의 규칙은 [migration.md](migration.md) 「새 저장소가 따르는 규칙」.
 - **로그 · 메트릭** — [logging-convention.md](../../logging-convention.md), [metrics-convention.md](../../metrics-convention.md) (세션 지표 이름은 예정 행).
-- **공개 계약** — [api-spec.md](../../api-spec.md) 5(5-C · 5-D 러닝 WebSocket)를 따른다. 확정 직후 연결 · 대기 메시지(D-73)와 `RUNNING_FINISHED`에 내 결과를 싣는 것(D-92 · D-94)이 바뀐다 — iOS · 안드로이드 최소 버전 상향과 묶는다(D-74). 6-1 · 6-2는 메인이 응답한다(D-92). 바꾸려면 api-spec과 [decisions.md](../decisions.md)에 먼저 쓴다.
+- **공개 계약** — [api-spec.md](../../api-spec.md) 5(5-C · 5-D 러닝 WebSocket)를 따른다. 확정 직후 연결 · 대기 메시지(D-73)가 바뀐다(`RUNNING_FINISHED`에 내 결과를 싣는 것은 하지 않았다, D-138 4) — iOS · 안드로이드 최소 버전 상향과 묶는다(D-74). 6-1 · 6-2는 메인이 응답한다(D-92). 바꾸려면 api-spec과 [decisions.md](../decisions.md)에 먼저 쓴다.
 - **기록 규칙** — [feature-spec.md](../../feature-spec.md) 도메인 제약의 GPS 트랙 · 트랙 필터 · 러닝 콤보.
 
 ## 시작 · 재연결
@@ -51,7 +51,7 @@
 `운영 중` — 지금 경로를 그대로 가져간다. 달라지는 것은 Redis와 리스너 컨테이너가 세션 것이 되는 것뿐이다.
 
 - **SQL이 없다** — `UpdateRunningLocationHandler`에 트랜잭션이 없고 Redis만 쓴다(트랙 저장 · 누적 거리 · 화면 상태 · 진행 발행 · 콤보 판정). 목표 도달 자동 종료만 「끝내기」로 간다.
-- **끝난 참가자의 늦은 배치는 받지 않는다** — 화면 상태가 `FINISHED`면 저장하지 않고 `RUNNING_FINISHED`만 다시 보내 앱이 로컬 트랙을 지우게 한다 (I3). 다시 보내는 ack에도 러닝 DB의 확정 기록에서 읽은 내 결과를 싣는다 (D-94).
+- **끝난 참가자의 늦은 배치는 받지 않는다** — 화면 상태가 `FINISHED`면 저장하지 않고 `RUNNING_FINISHED`만 다시 보내 앱이 로컬 트랙을 지우게 한다 (I3).
 - **재전송분은 판정하지 않는다** — 다시 붙은 뒤 오는 이미 받은 순번은 저장 · 화면 상태 · 콤보를 바꾸지 않는다.
 - **끊김만으로 콤보가 끊기지 않는다** — 좌표가 `running-combo.freshness`(19초)보다 오래 안 오면 관측 없음으로 보고 쌓지도 깎지도 않는다. 다시 붙어 재전송이 따라잡은 뒤의 거리 차로 판정한다. 끊는 것은 일시정지 · 끝남, 그리고 창(`running-combo.exit-meters` 30m) 밖이거나 한쪽이 서 있는 판정이 `running-combo.miss-allowance`(1)번을 넘게 이어질 때다 — feature-spec 러닝 콤보.
 - **실패 처리가 다르다** — `SUPERSEDE` 발행이 실패하면 `RUNNING_SESSION_UNAVAILABLE`로 시작을 막는다(좌표도 담지 못할 상태다). 진행 · 콤보 발행 실패는 로그만 남긴다.
@@ -78,7 +78,7 @@ RUNNING_FINISH ──┐
                                    마지막이면 방 상태 FINISHED/CANCELLED, D-72) → 커밋
                   ─▶ 커밋 뒤: 트랙 삭제 · 화면 상태 FINISHED + 진행 발행 · 콤보 끊기 (방이 닫혔으면 콤보 보관)
                   ─▶ 임대 지우기 (자기 토큰만 — 모든 경로 · 실패도 finally 하나)
-                  ─▶ RUNNING_FINISHED (ack — 내 확정 요약 · 조각 · 10 m 구간, D-92)
+                  ─▶ RUNNING_FINISHED (ack — 빈 data, D-138 4)
 ```
 
 | 지킬 순서 | 깨지면 |
@@ -92,7 +92,7 @@ RUNNING_FINISH ──┐
 | 임대는 판정 앞에서, 쥔 것 없이 한 번만 시도한다 (D-82) | 잠금을 쥔 채 임대를 기다리면 확정(임대를 쥔 채 잠금을 기다림)과 교착이다. 판정 트랜잭션 안에서 잡으면 커밋 실패 때 토큰을 잃는다 |
 | 임대는 자기 토큰일 때만, 실패해도 지운다 (D-82) | 남의 임대를 지워 봉인이 겹치거나, 실패한 임대가 TTL까지 끝내기를 막는다 |
 
-- **멱등이다** — 이미 확정된 참가자에게는 기록을 덮어쓰지 않고 ack만 다시 보낸다(판정 · 확정 모두 잠근 뒤 다시 확인한다). 다시 보내는 ack도 러닝 DB에서 읽은 내 결과를 싣는다 (D-94). 앱의 `RUNNING_FINISH` 재전송과 다음 위치 배치가 다시 시도다.
+- **멱등이다** — 이미 확정된 참가자에게는 기록을 덮어쓰지 않고 ack만 다시 보낸다(판정 · 확정 모두 잠근 뒤 다시 확인한다). 앱의 `RUNNING_FINISH` 재전송과 다음 위치 배치가 다시 시도다.
 - **모놀리스 코드 (F1)** — 지휘자 `RunningFinisher`(트랜잭션 없음 · 봉인 · finally 임대 해제), 잠금 안 두 단계 `RunningFinishSteps.judge` · `confirm`(각자 `@Transactional`), 임대 `FinishLeasePort` → `FinishLeaseRedisAdapter`(`running-finish-lease.ttl` 30초, 해제는 Lua로 자기 토큰만). 임대를 본 사용자 종료는 `RunningFinishInProgressException`(코드 `RUNNING_TRACK_UNAVAILABLE`), 횟수는 `runiverse.running.finish.inprogress`.
 - **목표 도달 자동 종료도 같은 길이다** — 위치 배치의 누적이 목표에 닿으면 `UpdateRunningFinishJudge` → `RunningFinisher.finishOnGoal`이 같은 임대 → 판정 → 봉인 → 확정을 탄다. 확정 거리가 못 미치면 아무것도 보내지 않고 다음 배치가 다시 본다. 몸무게는 방 확정 때 값으로 고정한 참가 행에서 읽는다(D-97).
 - **날씨는 봉인에서 조회한다** — `정함 (D-63, D-82)`. 출발 좌표 · 출발 시각 기준이고, 실패하면 기본값이라 끝내기를 막지 않는다.

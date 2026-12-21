@@ -11,7 +11,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // 메인 아웃박스 → Debezium → Kafka → 세션 구독 → 러닝 DB 한 바퀴(M2).
-// run-e2e.sh가 엔진 스위치를 SESSION으로 켜고 커넥터가 RUNNING인 것까지 확인한 뒤 돈다
+// run-e2e.sh가 커넥터가 RUNNING인 것까지 확인한 뒤 돈다
 @DisplayName("배포 이미지 대상 방 확정 · 사용자 변경 CDC E2E 테스트")
 class RoomConfirmedCdcE2eTest extends E2eTestSupport {
 
@@ -110,7 +110,7 @@ class RoomConfirmedCdcE2eTest extends E2eTestSupport {
     @Test
     @DisplayName("세션이 맡은 혼자 달리기 방은 메인에서 나갈 수 없다 — 409 MATCH_LEAVE_UNAVAILABLE, 신청은 그대로다")
     void sessionRoomCannotBeLeftOnMain() {
-        // given - E2E는 엔진 스위치가 세션이라 혼자 달리기는 만들자마자 세션이 맡는다(D-113)
+        // given - 혼자 달리기는 만들자마자 세션이 맡는다(D-113)
         TestUser user = signUpAndOnboard();
         assertThat(post("/running-rooms/solo", Map.of(), user.accessToken()).status()).isEqualTo(201);
 

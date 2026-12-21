@@ -166,12 +166,12 @@ dev·test가 클러스터 하나를 같이 써서, **토픽·컨슈머 그룹·�
 
 ## running-service 접속 설정
 
-running-service는 완료 토픽만 받는다(컨슈머 하나, 프로듀서 없음 — 요청은 Debezium이 보낸다). 고정 값은 `application.properties`에 있다 — `SASL_SSL`, `SCRAM-SHA-512`, CA는 PEM(`ssl.truststore.type=PEM`), 호스트 검증 `https`, 수동 커밋(레코드마다), `auto.offset.reset=earliest`, key·value 모두 문자열. 환경마다 다른 값만 변수로 받는다.
+running-service는 받기만 한다(프로듀서 없음 — 보내기는 Debezium이 한다). 리스너는 셋 — 음악 완료 · 러닝 결과(`kafka.consumer.running-result.enabled`) · 탈퇴 정리 완료(`kafka.consumer.account-cleanup.enabled`)이고, 뒤의 둘은 따로 켠다(D-110 · D-126). 세션 토픽 · 계정 · 권한은 [platform.md](platform.md) 「새 이름」에 있다. 고정 값은 `application.properties`에 있다 — `SASL_SSL`, `SCRAM-SHA-512`, CA는 PEM(`ssl.truststore.type=PEM`), 호스트 검증 `https`, 수동 커밋(레코드마다), `auto.offset.reset=earliest`, key·value 모두 문자열. 환경마다 다른 값만 변수로 받는다.
 
 | 변수 | 예 | 설명 |
 |---|---|---|
 | `KAFKA_ENV` | `test` | `{env}` 값(위 「이름 — 환경 접두어 `{env}`」). **기본값이 없고 `dev`·`test`·`prod`가 아니면 기동하지 않는다.** Parameter Store `/runiverse/test/KAFKA_ENV`(`test`) · `/runiverse/deploy/KAFKA_ENV`(`prod`). 로컬은 **붙는 DB의 환경**을 따른다([cdc.md](cdc.md) 「`KAFKA_ENV`는 기계가 아니라 DB를 따른다」) |
-| `KAFKA_CONSUMER_ENABLED` | `true` | 완료 구독을 켠다. **기본값이 없어 없으면 기동하지 않는다.** `false`면 리스너·오류 처리기를 만들지 않아 아래 값을 보지 않는다(로컬·E2E). `true`면 아래 네 값이 모두 있고 CA 파일을 읽을 수 있어야 기동한다 — 빠진 변수 이름만 알리고 값은 싣지 않는다. Parameter Store test·deploy 모두 `true` |
+| `KAFKA_CONSUMER_ENABLED` | `true` | 구독을 켠다(러닝 결과 · 탈퇴 정리 완료는 각자의 값도 켜야 뜬다). **기본값이 없어 없으면 기동하지 않는다.** `false`면 리스너·오류 처리기를 만들지 않아 아래 값을 보지 않는다(로컬 — E2E는 compose의 평문 브로커로 켠다). `true`면 아래 네 값이 모두 있고 CA 파일을 읽을 수 있어야 기동한다(평문 브로커면 `KAFKA_BOOTSTRAP_SERVERS`만 본다) — 빠진 변수 이름만 알리고 값은 싣지 않는다. Parameter Store test·deploy 모두 `true` |
 | `KAFKA_BOOTSTRAP_SERVERS` | `<브로커 VPC 주소>:9092` | 인증서 SAN과 같은 주소 |
 | `KAFKA_SASL_USERNAME` | `test.running-service` | `{env}.running-service` |
 | `KAFKA_SASL_PASSWORD` | | 시크릿(SecureString) — 로그·출력에 남기지 않는다 |

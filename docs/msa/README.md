@@ -72,7 +72,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
     │                                    ▲
     │                                    │ 동기 호출 ── 허용 목록만
     │                                    ▼
-    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket (끝내기 응답에 내 결과)
+    └─────────────────────────▶ 러닝 세션 서버 ── WebSocket
                                   명단 확정 뒤 대기 · 이탈 · 러닝 · 끝내기 · 강제 종료
                                   ├ 세션 Redis (EC2, AOF)
                                   ├ 러닝 DB (RDS) ── 러닝 기록 정본 · 아웃박스 · inbox
@@ -95,7 +95,7 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 | 메인 ↔ 세션 이벤트 — 방 확정 · 사용자 변경 · 참가자 결과 · 탈퇴 정리 요청 · 완료 · 방 콤보 | 정함 (D-71, D-72, D-89, D-92) — 이름 · 본문은 api-spec 14장을 쓸 때 | [running-session-service/architecture.md](running-session-service/architecture.md) 「넘기기」 「이벤트 (후보)」 |
 | 러닝 DB가 러닝 기록의 정본, 메인은 사본 테이블 (커넥터 (2) → 메인 inbox) | 정함 (D-24) — 사본은 지금 테이블 그대로 — 기록 · 조각은 받은 번호(D-90), 구간 · 콤보는 메인 번호(D-92) | [running-session-service/architecture.md](running-session-service/architecture.md) 「메인 사본과 반영」 |
 | 결과 이벤트를 받기 전에 처리 못 한 메시지 모으기 · 건너뜀 알람 · 대조 | 정함 (D-51) — DLT 토픽인지 보관 테이블인지는 정하지 않음 | [running-session-service/consistency.md](running-session-service/consistency.md) 「대조」 |
-| ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인 결과는 끝내기 응답에 | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 「결과 조회」 |
+| ALB 경로 규칙 — 러닝 WebSocket은 세션, 나머지(결과 조회 6-1 · 6-2 포함)는 메인. 끝난 기록은 전부 메인 사본으로 보이고, 끝낸 본인도 6-1을 다시 받는다(끝내기 응답에 싣지 않음, D-138) | 정함 (D-26, D-92) — 새 규칙의 순위 값은 제안, 확정 뒤 이탈 경로는 정하지 않음 (D-73) | [running-session-service/architecture.md](running-session-service/architecture.md) 「공개 경로」 「결과 조회」 |
 | 동기 호출 — 허용 목록만 | 정함 (D-52) — 호출 1 버림 (D-98) · 2 버림 (D-89, 비동기 이벤트로) · 3 버림 (D-73) · 나머지 제안 (D-53) | [running-session-service/architecture.md](running-session-service/architecture.md) 「동기 호출 허용 목록」 |
 | 서비스 사이 saga — 러닝 중 계정 탈퇴 하나 | 정함 (D-43, D-44, D-89) — 메인 오케스트레이션, 진행표 `saga_instances`, 정리 완료를 받은 뒤 삭제 | [running-session-service/consistency.md](running-session-service/consistency.md) 「계정 탈퇴 saga」 |
 | 플랫폼 — RDS 둘 · Redis 서비스마다 EC2 · Kafka EC2 한 대 · 추적 OTel 에이전트 | 정함 (D-48 · D-49 · D-50 · D-55) — 브로커 셋 · Strimzi · MSK는 정하지 않음 | [platform.md](platform.md) |
@@ -106,8 +106,8 @@ Runiverse는 지금 메인 서버(running-service)와 AI 전용 서버로 돌고
 
 | 서비스 | 맡는 것 (지금) | 갖는 데이터 (지금) |
 |---|---|---|
-| 메인 서버 (running-service) | 앱 API 전부 — 러닝 세션(WebSocket)도 여기서 돈다. 기록 카드 저장, 음악 생성 상태 | Postgres — 사용자·매칭·러닝 기록·기록 카드의 정본. Redis(EC2 한 대) — 러닝 실시간 상태·토큰·pub/sub |
-| 러닝 세션 서버 | 없음 — 계획 | 없음 |
+| 메인 서버 (running-service) | 러닝 WebSocket을 뺀 앱 API — 매칭 · 방 확정, 끝난 기록 조회(사본), 기록 카드 저장, 음악 생성 상태, 탈퇴 지휘 | Postgres — 사용자·매칭·기록 카드의 정본과 러닝 기록 사본. Redis(EC2 한 대) — 토큰·pub/sub |
+| 러닝 세션 서버 | 명단이 정해진 뒤의 러닝 — 러닝 WebSocket · 끝내기 · 강제 종료(D-140) | 러닝 DB — 러닝 기록 정본 · 아웃박스 · inbox. 세션 Redis — 러닝 실시간 상태 |
 | AI 전용 서버 | 음악 생성 (모델·추론 인프라 포함) | 자기 저장소(inbox 포함) — [ai-server/architecture.md](ai-server/architecture.md) 「경계」 |
 | Debezium (Kafka Connect) | 커밋된 아웃박스 행을 Kafka로 발행 | 없음 — 어디까지 보냈는지는 복제 슬롯과 Connect 오프셋 |
 | Kafka | 서비스 사이 이벤트 전달 | 이벤트 7일 보관 |

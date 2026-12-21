@@ -8,7 +8,6 @@
 
 - 운영 DB에 [../db/main-msa-prepare.sql](../db/main-msa-prepare.sql)(`env=prod`), 운영 Kafka에 `prod.user.changed` 토픽과 Debezium 쓰기 권한 — **main 머지 전에**. 운영은 `JPA_DDL=validate`라 빠지면 새 인스턴스가 뜨지 않는다
 - main 머지 → 지금 ASG에 새 코드 배포 성공. EKS는 같은 이미지를 쓴다
-- 엔진 스위치는 `LEGACY`
 
 ## 1. 클러스터 (약 15분)
 

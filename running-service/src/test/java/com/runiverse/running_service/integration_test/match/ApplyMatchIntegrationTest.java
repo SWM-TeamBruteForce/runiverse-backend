@@ -162,7 +162,7 @@ public class ApplyMatchIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("붙을 방이 없으면 1인 방을 열고 마감·준비·시작·강제 종료를 예약한다")
+    @DisplayName("붙을 방이 없으면 1인 방을 열고 마감·리마인더를 예약한다")
     void opensSingleRoomWithSchedules() {
         // given
         UUID userId = onboardedUser(330);

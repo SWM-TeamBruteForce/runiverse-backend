@@ -2,7 +2,7 @@
 
 러닝 세션 분리 검증을 실제로 돌리는 순서다. 운영에서 읽기만 하는 0단계 운영 증거를 먼저 뽑고, 그다음 측정 환경을 만들어 한 회차씩 돌린다. 무엇을 왜 재는지는 [verification.md](../../docs/msa/running-session-service/verification.md), 회차 규칙과 기준 숫자는 [PREREG.md](PREREG.md), 하네스 구성은 [README.md](README.md)에 있다.
 
-> 상태: 「0. 운영 증거」는 11-25에 ASG · Kibana · Grafana 몫을 뽑았다(RESULTS 「0. 운영 증거」). 0-3 대조일과 남은 배포 창(10-06 18:35 뒤 · 10-23 · 11-20), 0-4 운영 DB 집계, 0-5의 Prometheus REST 비율 · CloudWatch 크레딧 · HikariCP 기준선(패널을 더한 뒤)이 남았다 — 운영 읽기 권한이 있는 개발자가 한다. 「1. 준비」부터는 계획 — 하네스 v2가 생기고 PREREG를 얼린 뒤에 돈다.
+> 상태: 「0. 운영 증거」는 11-25에 ASG · Kibana · Grafana 몫을 뽑았다(RESULTS 「0. 운영 증거」). 0-3 대조일과 남은 배포 창(10-06 18:35 뒤 · 10-23 · 11-20), 0-4 운영 DB 집계, 0-5의 Prometheus REST 비율 · CloudWatch 크레딧 · HikariCP 기준선(패널을 더한 뒤)이 남았다 — 운영 읽기 권한이 있는 개발자가 한다. 「1. 준비」부터는 계획이다 — 12-10 측정은 이 절차가 아니라 [SETUP.md](SETUP.md)대로 `scripts/run-combined.sh`로 돌렸고, 여기 적은 `gate.sh` · `arm-jobs.sh` · `chaos/` 스크립트는 만들지 않았다. 측정 환경은 12-11에 지웠다.
 
 | 무엇 | 어디 |
 |---|---|

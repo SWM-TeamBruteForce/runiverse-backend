@@ -8,8 +8,8 @@ import java.util.List;
 // 탈퇴한 사람은 세지 않는다
 public interface LoadRunningActivityPort {
 
-    // 러닝 중(RUNNING)이고 startedAfter 뒤에 시작한 사람 수
-    int countRunningPlayers(LocalDateTime startedAfter);
+    // 방 시작 시각이 (startedAfter, now]에 있고 아직 결과가 오지 않은 참가자 수 — 달리는 중으로 본다(D-136)
+    int countRunningPlayers(LocalDateTime startedAfter, LocalDateTime now);
 
     // [fromInclusive, toExclusive)에 저장된 완주 기록, 최신순으로 limit건
     List<FinishedRunRow> loadLatestFinishedRuns(LocalDateTime fromInclusive, LocalDateTime toExclusive, int limit);

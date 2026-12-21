@@ -160,6 +160,23 @@ class SoloRunningE2eTest extends E2eTestSupport {
     }
 
     @Test
+    @DisplayName("솔로 방을 열면 홈 러닝 현황의 지금 달리는 사람에 들어간다")
+    void openSoloCountsAsRunningNow() {
+        // given -> 시작은 세션만 알아 메인 참가자는 결과가 올 때까지 JOINED다. 만든 순간이 시작 시각이다(D-136)
+        TestUser user = signUpAndOnboard();
+        openSoloRoomOnSession(user);
+
+        // when -> 방을 연 뒤에 붙었으므로 받는 값은 이 방까지 반영해 계산한 것이다
+        Map<String, Object> activity;
+        try (SseStream appStream = openAppStream(user.accessToken())) {
+            activity = appStream.await("HOME_ACTIVITY", HOME_NOTICE_TIMEOUT);
+        }
+
+        // then -> 다른 테스트가 연 방도 함께 세므로 정확한 수는 보지 않는다
+        assertThat(((Number) activity.get("runningNowCount")).intValue()).isPositive();
+    }
+
+    @Test
     @DisplayName("이미 진행 중인 러닝이 있으면 솔로 방을 새로 열 수 없다")
     void soloRoomIsOpenedOnlyOnce() {
         // given

@@ -158,7 +158,7 @@ class RoomChatAccessPolicyTest {
         @Test
         @DisplayName("모집 중이면 시작 시각이 지났어도 막지 않는다")
         void matchingPastStartStaysOpen() {
-            // given -> 마감이 빠진 방을 어떻게 닫을지는 정하지 않았다(D-99) — 채팅은 상태대로 둔다
+            // given -> 마감이 빠진 방은 서버가 닫지 않고 사람이 닫는다(D-140) — 채팅은 상태대로 둔다
             givenStatusAt(RunningRoomType.MATCH, RunningRoomStatus.MATCHING, LocalDateTime.now().minusMinutes(1));
 
             // when & then

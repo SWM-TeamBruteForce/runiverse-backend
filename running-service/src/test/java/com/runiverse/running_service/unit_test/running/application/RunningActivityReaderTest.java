@@ -48,8 +48,8 @@ class RunningActivityReaderTest {
     @Test
     @DisplayName("강제 종료 시간이 지난 러닝은 달리는 중으로 세지 않는다")
     void countsRunningStartedWithinForceFinishOffset() {
-        // given -> 서버가 닫지 않는 솔로는 앱이 죽으면 RUNNING이 남는다
-        given(loadRunningActivityPort.countRunningPlayers(any())).willReturn(3);
+        // given -> 결과가 끝내 오지 않은 방은 메인에 MATCHED · JOINED로 남는다
+        given(loadRunningActivityPort.countRunningPlayers(any(), any())).willReturn(3);
         LocalDateTime before = LocalDateTime.now();
 
         // when
@@ -58,9 +58,10 @@ class RunningActivityReaderTest {
         // then
         LocalDateTime after = LocalDateTime.now();
         ArgumentCaptor<LocalDateTime> startedAfter = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(loadRunningActivityPort).countRunningPlayers(startedAfter.capture());
-        assertThat(startedAfter.getValue())
-                .isBetween(before.minus(FORCE_FINISH_OFFSET), after.minus(FORCE_FINISH_OFFSET));
+        ArgumentCaptor<LocalDateTime> now = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(loadRunningActivityPort).countRunningPlayers(startedAfter.capture(), now.capture());
+        assertThat(now.getValue()).isBetween(before, after);
+        assertThat(startedAfter.getValue()).isEqualTo(now.getValue().minus(FORCE_FINISH_OFFSET));
         assertThat(activity.runningNowCount()).isEqualTo(3);
     }
 
